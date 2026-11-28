@@ -36,7 +36,7 @@ It overrides the settings in the table below and turns off the MCP server, while
 
 | Update Object
 | Respawns the object from its `data.json`.
-| Reads the object from the running game first, so moves and other changes made in TTS are kept.
+| Reads the object from the running game first, so moves and other changes made in TTS are kept, and applies edits made in `data.json` since that file was last taken from the table.
 | `updateObject.source`: `dataFile`
 
 | AI agents

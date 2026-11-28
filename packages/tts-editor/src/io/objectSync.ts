@@ -258,6 +258,7 @@ export const reconcileObjectsFromState = async (deps: ObjectSyncDeps, request: O
       }
 
       await writeOutputFile(`${fullFileName}.data.json`, JSON.stringify(unbundledData, null, 2));
+      plugin.rememberTableSnapshot(guid, unbundledData);
       if (unbundledData.LuaScript !== undefined) {
         const scriptFile = await writeOutputFile(`${fullFileName}.lua`, unbundledData.LuaScript);
         if (openFiles) {
@@ -294,6 +295,9 @@ export const reconcileObjectsFromState = async (deps: ObjectSyncDeps, request: O
         if (raw) {
           try {
             const data = JSON.parse(raw) as ObjectData;
+            // First time we see this file, it is the table snapshot. Later reads must not replace that
+            // snapshot, or hand-edits already in the file would look like they had always been there.
+            plugin.rememberTableSnapshot(guid, data, true);
             if (script !== undefined) {
               data.LuaScript = script;
             }
@@ -322,6 +326,7 @@ export const reconcileObjectsFromState = async (deps: ObjectSyncDeps, request: O
       if (bundledData) {
         const unbundledData = unbundleObject(bundledData);
         await writeOutputFile(dataFile, JSON.stringify(unbundledData, null, 2));
+        plugin.rememberTableSnapshot(guid, unbundledData);
         const jsonName =
           bundledData.Nickname?.length > 0 ? bundledData.Nickname : bundledData.Name ?? objectName;
         plugin.setLoadedObject({

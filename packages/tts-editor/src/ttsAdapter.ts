@@ -21,6 +21,7 @@ import {
   unbundleXml,
 } from "./io/bundle";
 import { getOutputFileUri, getOutputPath, OutputType, readFile, readOutputFile, writeOutputFile } from "./io/files";
+import { isJsonObject, mergeLiveWithDataFileEdits } from "./io/mergeObjectUpdate";
 import { ImportMutex } from "./io/importMutex";
 import {
   clearOutputFolders,
@@ -401,9 +402,9 @@ export class TTSAdapter {
   }
 
   /**
-   * Respawn an object with its local script, UI and state. Everything else (position, contents,
-   * nested objects) comes from the live table by default, or from `data.json` when
-   * `ttsEditor.updateObject.source` is `dataFile`.
+   * Respawn an object with its local script, UI and state.
+   * Other fields come from the live table, with `data.json` edits applied on top, unless
+   * `ttsEditor.updateObject.source` is `dataFile` (the file replaces the live object).
    */
   public async updateObject(object: LoadedObject) {
     const readObjectFile = async (extension: string) => {
@@ -415,6 +416,9 @@ export class TTSAdapter {
     };
 
     try {
+      // Read the editor buffer, not the last copy on disk. Otherwise a data.json edit that
+      // has not been saved is ignored, and the read-back below puts the old JSON back in the editor.
+      await saveAllFiles();
       const data = await this.loadObjectDataForUpdate(object, readObjectFile);
       if (!data) {
         return;
@@ -462,7 +466,24 @@ spawnObjectJSON({
         return undefined;
       }
       // Unbundled, so nested objects' scripts get re-bundled from the current include files.
-      return unbundleObject(liveData);
+      const live = unbundleObject(liveData);
+      const dataFile = await readObjectFile("data.json");
+      if (!dataFile) {
+        return live;
+      }
+      let fileData: unknown;
+      try {
+        fileData = JSON.parse(dataFile);
+      } catch (error) {
+        window.showErrorMessage(`Can not update object ${object.guid}: its data file is not valid JSON.\n${error}`);
+        return undefined;
+      }
+      if (!isJsonObject(fileData)) {
+        window.showErrorMessage(`Can not update object ${object.guid}: its data file is not a JSON object.`);
+        return undefined;
+      }
+      const baseline = this.plugin.getTableSnapshot(object.guid) ?? object.data;
+      return mergeLiveWithDataFileEdits(live, fileData, baseline);
     }
 
     const dataFile = await readObjectFile("data.json");

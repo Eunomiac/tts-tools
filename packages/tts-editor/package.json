@@ -315,8 +315,8 @@
               "dataFile"
             ],
             "enumDescriptions": [
-              "Read the object from the running game first, so its position, contents and other changes made in TTS are kept.",
-              "Use the object's `data.json` file (the original extension's behavior). Choose this if you edit `data.json` by hand."
+              "Read the object from the running game first, so its position, contents and other changes made in TTS are kept. Edits in `data.json` since that file was last taken from the table are still applied.",
+              "Use the object's `data.json` file for the whole object (the original extension's behavior)."
             ],
             "default": "liveTable",
             "order": 5

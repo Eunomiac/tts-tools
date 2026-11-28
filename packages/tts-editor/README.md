@@ -44,7 +44,7 @@ Unofficial; not affiliated with or endorsed by Berserk Games.
 ## Differences from the original
 
 - **Faster loads and Save & Play** on large saves: scripts are refreshed from TTS's load message instead of re-reading every object (a full resync is still available).
-- **Update Object keeps changes made in TTS**: it reads the object from the running game before respawning it.
+- **Update Object keeps changes made in TTS**, and still applies edits in the object's `data.json`.
 - **Cleans up after other mods**: files for objects that are not in the loaded game are removed, so one folder can serve several mods.
 - **Shared TTS connection**: a small helper holds the TTS editor port so other local tools can use it at the same time. It runs on the editor's own runtime, so no Node.js install is needed.
 - **MCP server for AI agents** (`tts-tools`), registered automatically in VS Code 1.101+ and Cursor, so agents can run Lua in TTS while the extension keeps working.

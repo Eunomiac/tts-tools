@@ -1,15 +1,21 @@
 import { OutputChannel, ProgressLocation, StatusBarAlignment, StatusBarItem, ThemeColor, window } from "vscode";
 
-import { LoadedObject, SetLoadedObject } from "./model/objectData";
-import { FileHandler, hasOutputFile, writeOutputFile } from "./io/files";
-import { PortHoldState } from "./io/portHoldState";
 import { command } from "./command";
+import { FileHandler, hasOutputFile, writeOutputFile } from "./io/files";
+import { cloneJson } from "./io/mergeObjectUpdate";
+import { PortHoldState } from "./io/portHoldState";
+import { LoadedObject, SetLoadedObject } from "./model/objectData";
 
 export class Plugin {
   public readonly fileHandler: FileHandler;
   private output: OutputChannel;
   private portStatus: StatusBarItem;
   private loadedObjects: Map<string, LoadedObject> = new Map();
+  /**
+   * Last object JSON known to match the table. Later `data.json` edits are whatever differs from this.
+   * Replaced when TTS is read, and kept when a sync only re-reads a file that may have been edited by hand.
+   */
+  private tableSnapshots = new Map<string, unknown>();
 
   public constructor(fileHandler: FileHandler) {
     this.fileHandler = fileHandler;
@@ -22,8 +28,20 @@ export class Plugin {
 
   resetLoadedObjects = () => {
     this.loadedObjects.clear();
+    this.tableSnapshots.clear();
 
     command.refreshView();
+  };
+
+  rememberTableSnapshot = (guid: string, data: unknown, onlyIfAbsent = false) => {
+    if (onlyIfAbsent && this.tableSnapshots.has(guid)) {
+      return;
+    }
+    this.tableSnapshots.set(guid, cloneJson(data));
+  };
+
+  getTableSnapshot = (guid: string): unknown => {
+    return this.tableSnapshots.get(guid);
   };
 
   createObjectFile = async (object: LoadedObject, extension: string, content: string) => {
@@ -64,6 +82,7 @@ export class Plugin {
 
   removeLoadedObject = (guid: string) => {
     this.loadedObjects.delete(guid);
+    this.tableSnapshots.delete(guid);
 
     command.refreshView();
   };

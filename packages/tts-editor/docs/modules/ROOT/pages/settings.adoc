@@ -59,6 +59,6 @@ If the helper cannot start, the extension connects directly instead and says so 
 
 [[update-object]]| ttsEditor.updateObject.source | liveTable / dataFile | liveTable
 | Where *Update Object* takes everything except the script, UI and state from.
-`liveTable` reads the object from the running game first, so changes made in TTS (position, contents, …) are kept.
-`dataFile` uses the object's `data.json`, like the original extension; choose it if you edit `data.json` by hand.
+`liveTable` reads the object from the running game first, so changes made in TTS (position, contents, …) are kept. Edits in `data.json` since that file was last taken from the table are still applied.
+`dataFile` uses the object's `data.json` for the whole object, like the original extension.
 |===

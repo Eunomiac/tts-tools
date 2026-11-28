@@ -8,6 +8,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { luaLongString } = require("../out/tts/luaString");
+const { mergeLiveWithDataFileEdits } = require("../out/io/mergeObjectUpdate");
 const { isExecutedSnippet, parseErrorLocation, reanchorLine } = require("../out/tts/errorLocation");
 const { bundleString } = require("luabundle");
 const {
@@ -88,6 +89,61 @@ const shuffled = ["end", "x = 1", "end", "end", "y = 2", "end"];
 assertEq(reanchorLine(ran, 16, shuffled, 2), undefined, "reanchorLine generic line without context is ambiguous");
 assertEq(reanchorLine(ran, 16, shuffled, 4), 4, "reanchorLine generic line kept where expected");
 assertEq(reanchorLine([...ran.slice(0, 11), ""], 12, file, 2), undefined, "reanchorLine blank");
+
+// Update Object: data.json edits land on the live object; untouched fields stay live.
+const liveObject = {
+  GUID: "c81772",
+  Name: "Custom_Assetbundle",
+  Transform: { posX: 10, posY: 2, posZ: 3, rotY: 90, scaleX: 1, scaleY: 1, scaleZ: 1 },
+  Nickname: "Signal Candle (Red)",
+  Description: "",
+  GMNotes: "SIGNAL_CANDLE_RED",
+  Tags: ["RedObject"],
+  CustomAssetbundle: { AssetbundleURL: "https://example/live", MaterialIndex: 0, TypeIndex: 0 },
+  LuaScript: "live script",
+  XmlUI: "<live/>",
+  FogOfWar: true,
+};
+const baselineObject = {
+  GUID: "c81772",
+  Name: "Custom_Assetbundle",
+  Transform: { posX: 1, posY: 2, posZ: 3, rotY: 90, scaleX: 1, scaleY: 1, scaleZ: 1 },
+  Nickname: "Signal Candle (Red)",
+  Description: "old",
+  GMNotes: "SIGNAL_CANDLE_RED",
+  Tags: ["RedObject"],
+  CustomAssetbundle: { AssetbundleURL: "https://example/old", MaterialIndex: 0, TypeIndex: 0 },
+  LuaScript: "file script",
+  XmlUI: "<file/>",
+};
+const editedFile = {
+  ...baselineObject,
+  Description: undefined,
+  Transform: { ...baselineObject.Transform, scaleY: 5 },
+  CustomAssetbundle: { ...baselineObject.CustomAssetbundle, MaterialIndex: 2 },
+  Tags: ["RedObject", "Lit"],
+  LuaScript: "edited script that must not win",
+  XmlUI: "<edited/>",
+};
+delete editedFile.Description;
+const merged = mergeLiveWithDataFileEdits(liveObject, editedFile, baselineObject);
+assertEq(merged.Transform.posX, 10, "merge keeps a live move");
+assertEq(merged.Transform.scaleY, 5, "merge applies a data.json scale edit");
+assertEq(merged.CustomAssetbundle.AssetbundleURL, "https://example/live", "merge keeps a live url");
+assertEq(merged.CustomAssetbundle.MaterialIndex, 2, "merge applies a nested data.json edit");
+assertEq(merged.Tags, ["RedObject", "Lit"], "merge applies an edited array");
+assertEq(merged.LuaScript, "live script", "merge leaves the root script for the lua file");
+assertEq(merged.XmlUI, "<live/>", "merge leaves the root UI for the xml file");
+assertEq(merged.FogOfWar, true, "merge keeps a live-only field");
+assertEq(Object.prototype.hasOwnProperty.call(merged, "Description"), false, "merge removes a key deleted from data.json");
+assertEq(mergeLiveWithDataFileEdits(liveObject, baselineObject, baselineObject), liveObject, "merge with no edits keeps the live object");
+assertEq(
+  mergeLiveWithDataFileEdits(liveObject, editedFile, { Name: "stub", LuaScript: "x" }),
+  liveObject,
+  "merge ignores an incomplete snapshot"
+);
+assertEq(liveObject.Transform.scaleY, 1, "merge does not mutate the live object");
+assertEq(baselineObject.Description, "old", "merge does not mutate the snapshot");
 
 // Module line numbers: bundle a module and map a bundled line back to the module file.
 const main = async () => {
