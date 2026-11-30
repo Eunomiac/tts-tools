@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Status bar Claim is now Force Claim.** Clicking the TTS Port status item while released or in error runs Force Claim (terminates other 39998 holders without a confirmation). The gentler **Claim TTS Editor Port** command remains in the Command Palette. While connected, the status bar still Releases.
+
 ### Added
 
 - **Hybrid standalone gateway.** The extension prefers an already-running gateway helper; otherwise it starts one detached so it can survive closing the IDE. Status bar shows *gateway (owned)* vs *gateway (external)*. Release stops only an owned helper. Setting `ttsEditor.connection.gatewayStopOnExit` (default off) stops an owned helper on deactivate. Run `tts-gateway` / the bundled helper CLI outside the IDE for the same multi-client port.

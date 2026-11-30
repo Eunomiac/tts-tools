@@ -21,7 +21,7 @@ export class Plugin {
     this.fileHandler = fileHandler;
     this.output = window.createOutputChannel("TTS Editor");
     this.portStatus = window.createStatusBarItem("tts.portStatus", StatusBarAlignment.Left, -1);
-    this.portStatus.command = "ttsEditor.claimEditorPort";
+    this.portStatus.command = "ttsEditor.forceClaimEditorPort";
 
     this.setPortStatus("released");
   }
@@ -145,16 +145,16 @@ export class Plugin {
       case "released":
         this.portStatus.text = "$(debug-disconnect) TTS Port: released";
         this.portStatus.tooltip = detail
-          ? `${detail}\nClick to Claim the editor port.`
-          : "Not listening on 39998. Click to Claim.";
+          ? `${detail}\nClick to Force Claim the editor port (terminates other holders immediately).`
+          : "Not listening on 39998. Click to Force Claim (terminates other holders immediately).";
         this.portStatus.backgroundColor = undefined;
-        this.portStatus.command = "ttsEditor.claimEditorPort";
+        this.portStatus.command = "ttsEditor.forceClaimEditorPort";
         break;
       case "error":
         this.portStatus.text = "$(error) TTS Port: error";
-        this.portStatus.tooltip = `${detail ?? "Editor port error."}\nClick to Claim the editor port again.`;
+        this.portStatus.tooltip = `${detail ?? "Editor port error."}\nClick to Force Claim the editor port (terminates other holders immediately).`;
         this.portStatus.backgroundColor = new ThemeColor("statusBarItem.errorBackground");
-        this.portStatus.command = "ttsEditor.claimEditorPort";
+        this.portStatus.command = "ttsEditor.forceClaimEditorPort";
         break;
     }
     this.portStatus.show();

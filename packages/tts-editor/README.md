@@ -48,7 +48,7 @@ Unofficial; not affiliated with or endorsed by Berserk Games.
 - **Cleans up after other mods**: files for objects that are not in the loaded game are removed, so one folder can serve several mods.
 - **Shared TTS connection**: a small helper holds the TTS editor port so other local tools can use it at the same time. It runs on the editor's own runtime, so no Node.js install is needed.
 - **MCP server for AI agents** (`tts-tools`), registered automatically in VS Code 1.101+ and Cursor, so agents can run Lua in TTS while the extension keeps working.
-- **Claim / Release** in the status bar hands the TTS port to another tool without restarting the editor.
+- **Force Claim / Release** in the status bar: when released or in error, a click force-claims port 39998 (terminates other local holders without asking; never Tabletop Simulator). While connected, a click Releases as before.
 - Lua return values are matched to the request that asked for them, so overlapping requests no longer mix up results.
 - Bug fixes, including **Update Object State** on macOS and Linux and with script states that contain `]]`, and Save and Play no longer clearing a script whose file is missing.
 
