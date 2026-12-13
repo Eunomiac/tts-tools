@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.6] - 2026-12-13
+
+### Fixed
+
+- **One broken XML Include no longer aborts Save & Play.** Per-object Lua/XML rebundle failures fall back to the last bundled copy (or empty UI) and continue; only Global failures hard-stop the send. Bundle Into Save skips unresolvable stubs with a warning instead of throwing.
+
 ## [3.1.5] - 2026-12-13
 
 ### Fixed

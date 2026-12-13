@@ -105,10 +105,20 @@ export const bundleScriptsFromObjectsDir = (options: BundleFromObjectsOptions): 
   for (const [guid, files] of byGuid) {
     const payload: ScriptPayload = {};
     if (files.luaPath) {
-      payload.script = bundleLuaSource(readFileSync(files.luaPath, "utf8"), includePaths);
+      try {
+        payload.script = bundleLuaSource(readFileSync(files.luaPath, "utf8"), includePaths);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn(`[bundleScriptsFromObjectsDir] skip Lua for ${guid}: ${message}`);
+      }
     }
     if (files.xmlPath) {
-      payload.ui = bundleXmlSource(readFileSync(files.xmlPath, "utf8"), includePaths);
+      try {
+        payload.ui = bundleXmlSource(readFileSync(files.xmlPath, "utf8"), includePaths);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn(`[bundleScriptsFromObjectsDir] skip XML for ${guid}: ${message}`);
+      }
     }
     if (payload.script !== undefined || payload.ui !== undefined) {
       scripts.set(guid, payload);

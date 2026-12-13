@@ -170,4 +170,17 @@ describe("bundleIntoSaveFiles", () => {
     const scripts = bundleScriptsFromObjectsDir({ objectsDir, includePaths: [root] });
     expect([...scripts.keys()].sort()).toEqual(["-1", "zz99"]);
   });
+
+  it("skips unresolvable XML Includes without aborting the whole map", () => {
+    const root = mkdtempSync(join(tmpdir(), "bundle-bad-xml-"));
+    const objectsDir = join(root, "objects");
+    mkdirSync(objectsDir);
+    writeFileSync(join(objectsDir, "Ok.aa11.lua"), 'print("ok")\n');
+    writeFileSync(join(objectsDir, "Broken.bb22.xml"), '<Include src="missing/board.xml"/>\n');
+    writeFileSync(join(objectsDir, "Broken.bb22.lua"), 'print("broken")\n');
+    const scripts = bundleScriptsFromObjectsDir({ objectsDir, includePaths: [root] });
+    expect(scripts.has("aa11")).toBe(true);
+    expect(scripts.get("bb22")?.script).toContain("broken");
+    expect(scripts.get("bb22")?.ui).toBeUndefined();
+  });
 });

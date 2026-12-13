@@ -1056,13 +1056,48 @@ return nil
         const rebundleGlobalXml = isGlobalStub(fromObjectsXml, looksLikeXmlIncludeStub);
 
         if (rebundleGlobalLua || (bundled === "script" && fromObjectsLua)) {
-          lua = await bundleLua(fromObjectsLua ?? "", includePathsLua);
+          try {
+            lua = await bundleLua(fromObjectsLua ?? "", includePathsLua);
+          } catch (bundleError) {
+            const message = bundleError instanceof Error ? bundleError.message : String(bundleError);
+            if (fromBundledLua) {
+              lua = fromBundledLua;
+              this.plugin.error(
+                `${object.fileName}.lua: could not rebundle (${message}). Using last bundled copy.`
+              );
+            } else if (object.isGlobal) {
+              errors.add(`Global.lua: ${message}`);
+              continue;
+            } else {
+              this.plugin.error(`${object.fileName}.lua: ${message} (skipped; no bundled fallback)`);
+              continue;
+            }
+          }
         } else {
           lua = (bundled === "bundle" ? fromBundledLua : fromObjectsLua) ?? fromBundledLua ?? "";
         }
 
         if (rebundleGlobalXml || (bundled === "script" && fromObjectsXml)) {
-          xml = await bundleXml(fromObjectsXml ?? "", includePathXml);
+          try {
+            xml = await bundleXml(fromObjectsXml ?? "", includePathXml);
+          } catch (bundleError) {
+            const message = bundleError instanceof Error ? bundleError.message : String(bundleError);
+            if (fromBundledXml) {
+              xml = fromBundledXml;
+              this.plugin.error(
+                `${object.fileName}.xml: could not rebundle (${message}). Using last bundled copy.`
+              );
+            } else if (object.isGlobal) {
+              errors.add(`Global.xml: ${message}`);
+              continue;
+            } else {
+              // Retired Includes (e.g. removed ui/shared/complications_board.xml) must not abort Save & Play.
+              xml = "";
+              this.plugin.error(
+                `${object.fileName}.xml: ${message}. Sending empty UI for this object.`
+              );
+            }
+          }
         } else {
           xml = (bundled === "bundle" ? fromBundledXml : fromObjectsXml) ?? fromBundledXml ?? "";
         }
@@ -1076,7 +1111,11 @@ return nil
         console.error(error instanceof Error ? error.stack : error);
         const message = error instanceof Error ? error.message : String(error);
         if (message) {
-          errors.add(message);
+          if (object.isGlobal) {
+            errors.add(message);
+          } else {
+            this.plugin.error(`${object.fileName}: ${message} (object skipped)`);
+          }
         }
       }
     }
