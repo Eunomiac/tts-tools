@@ -21,6 +21,7 @@ You can bind it to any other keys you like, through the settings in VS Code.
 Alternatively, there's also a three dot menu button in the object view, where you can execute the command from.
 
 Using "Save and Play" will send all script files that are currently in your output directory back to TTS to update them on their respective objects.
+It also patches matching stubs that only exist inside bags (`ContainedObjects`), which TTS does not include in Get Lua Scripts.
 When a file was deleted in the output directory, the script will be removed from the object.
 When a file was added (e.g. adding an XML UI file), it will also be added to the object in TTS.
 

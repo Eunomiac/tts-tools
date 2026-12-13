@@ -23,6 +23,7 @@ import {
 import { getOutputFileUri, getOutputPath, OutputType, readFile, readOutputFile, writeOutputFile } from "./io/files";
 import { isJsonObject, mergeLiveWithDataFileEdits } from "./io/mergeObjectUpdate";
 import { ImportMutex } from "./io/importMutex";
+import { patchNestedContainerScripts } from "./io/nestedContainerScripts";
 import {
   clearOutputFolders,
   formatObjectSyncFailure,
@@ -342,6 +343,27 @@ export class TTSAdapter {
         this.plugin.error(message);
         window.showErrorMessage(message);
         return;
+      }
+
+      // Bagged objects are outside TTS getLuaScripts. Patch ContainedObjects from disk stubs
+      // before Save & Play so the reload keeps the new nested scripts.
+      const liveGuids = new Set(this.plugin.getLoadedObjects().map((object) => object.guid));
+      const nested = await this.plugin.progress("Updating bagged object scripts", async () =>
+        patchNestedContainerScripts(
+          {
+            executeCode: (script) => this.executeCode(script),
+            getObjectData: this.getObjectData,
+            setStatus: (message) => this.plugin.setStatus(message),
+            info: (message) => this.plugin.info(message),
+            warn: (message) => this.plugin.error(message),
+          },
+          liveGuids
+        )
+      );
+      if (nested.updatedInBags > 0) {
+        this.plugin.info(
+          `Save & Play: updated ${nested.updatedInBags} bagged object script(s) in ${nested.bagsPatched} container(s).`
+        );
       }
 
       const { scripts, errors } = await this.plugin.progress("Bundling scripts", async () =>

@@ -4,12 +4,13 @@ import { join } from "path";
 import { describe, expect, it } from "vitest";
 
 import {
+  applyScriptsToObjectTree,
   applyScriptsToSave,
   bundleIntoSaveFiles,
   bundleScriptsFromObjectsDir,
   guidFromObjectFileName,
 } from "../main/bundleIntoSave";
-import { SaveFile } from "../main/model/tts";
+import { SaveFile, TTSObject } from "../main/model/tts";
 
 describe("guidFromObjectFileName", () => {
   it("maps Global and Name.guid files", () => {
@@ -72,6 +73,42 @@ describe("applyScriptsToSave", () => {
     expect(stats.updated).toBe(1);
     expect(save.LuaScript).toBe("old global");
     expect(save.ObjectStates[0].LuaScript).toBe("new top");
+  });
+});
+
+describe("applyScriptsToObjectTree", () => {
+  it("updates nested ContainedObjects on a single bag tree", () => {
+    const bag: TTSObject = {
+      GUID: "bag1",
+      Name: "Bag",
+      Nickname: "HIDDEN",
+      Description: "",
+      GMNotes: "",
+      Transform: {} as TTSObject["Transform"],
+      LuaScript: "bag script",
+      ContainedObjects: [
+        {
+          GUID: "nested1",
+          Name: "Inside",
+          Nickname: "page",
+          Description: "",
+          GMNotes: "",
+          Transform: {} as TTSObject["Transform"],
+          LuaScript: "old nested",
+        },
+      ],
+    };
+    const scripts = new Map([
+      ["nested1", { script: "new nested", ui: "<Page/>" }],
+      ["missing", { script: "gone" }],
+    ]);
+    const stats = applyScriptsToObjectTree(bag, scripts);
+    expect(stats.updated).toBe(1);
+    expect(bag.ContainedObjects?.[0].LuaScript).toBe("new nested");
+    expect(bag.ContainedObjects?.[0].XmlUI).toBe("<Page/>");
+    expect(stats.missingInSave).toEqual(["missing"]);
+    expect(scripts.has("nested1")).toBe(false);
+    expect(scripts.has("missing")).toBe(true);
   });
 });
 

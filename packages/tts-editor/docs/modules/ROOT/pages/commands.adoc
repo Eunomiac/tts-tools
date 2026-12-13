@@ -31,18 +31,21 @@ Rewrites that object's `.tts` data/script/UI files without touching the rest of 
 Does **not** read from a save file on disk — only the running game.
 
 | Save and Play
-| (see xref:bundling.adoc[]).
+| Syncs live objects, then updates scripts for objects on the table **and** matching stubs that only exist inside bags (see xref:bundling.adoc[]).
+Bagged scripts are patched in-session when their parent container is live; otherwise configured Bundle Into Save targets are used and you File → Load.
 
 | Save and Play (Bundled)
 | Like "Save and Play" but instead of using the scripts from the output directory, the scripts from the bundled output directory will be used.
 No extra bundling step is performed and the scripts are taken as is.
 This can be useful when working on mods where the source files are not available to proper bundle them.
+Also runs the bagged-object patch described above.
 
 | Bundle Into Save
-| Bundle stubs from `.tts/objects` (with the same include paths as Save and Play) and write `LuaScript` / `XmlUI` into one or more save JSON files on disk.
+| Bundle stubs from `.tts/objects` (with the same include paths as Save and Play) and write `LuaScript` / `XmlUI` into one or more save JSON files on disk — including nested `ContainedObjects`.
 Does **not** need TTS running.
 Configure targets with `ttsEditor.bundleIntoSave.targets` (optional `preserveGlobal` for session-start saves), or pick files when the setting is empty.
 Also available as the `tts-bundle-into-save` CLI from `@tts-tools/savefile`.
+Save and Play calls this automatically only for bagged stubs it could not patch live.
 
 | Force Claim TTS Editor Port
 | Free port 39998 when another local tool is stuck on it, then start a new owned gateway.

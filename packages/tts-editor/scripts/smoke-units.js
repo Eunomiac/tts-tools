@@ -226,6 +226,58 @@ const main = async () => {
   const echo = buildObjectSyncSummary("echo", 5, 5, 4, []);
   assertEq(isObjectSyncReadyForSaveAndPlay(echo), true, "echo path does not block Save & Play");
 
+  const { applyScriptsToObjectTree } = require("@tts-tools/savefile");
+  const {
+    listNestedOnlyStubGuids,
+    buildFindParentBagsScript,
+  } = require("../out/io/nestedContainerScriptsCore");
+
+  const bagTree = {
+    GUID: "bag1",
+    Name: "Bag",
+    Nickname: "",
+    Description: "",
+    GMNotes: "",
+    Transform: {},
+    LuaScript: "bag",
+    ContainedObjects: [
+      {
+        GUID: "nest1",
+        Name: "Tile",
+        Nickname: "",
+        Description: "",
+        GMNotes: "",
+        Transform: {},
+        LuaScript: "old",
+      },
+    ],
+  };
+  const nestScripts = new Map([["nest1", { script: "new-nested" }], ["other", { script: "x" }]]);
+  const nestStats = applyScriptsToObjectTree(bagTree, nestScripts);
+  assertEq(nestStats.updated, 1, "object-tree apply updates nested GUID");
+  assertEq(bagTree.ContainedObjects[0].LuaScript, "new-nested", "nested LuaScript replaced");
+  assertEq(nestScripts.has("nest1"), false, "applied GUID removed from map");
+  assertEq(nestScripts.has("other"), true, "unrelated GUID remains");
+
+  const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), "nested-stubs-"));
+  try {
+    fs.writeFileSync(path.join(stubDir, "Global.lua"), 'print("global")\n');
+    fs.writeFileSync(path.join(stubDir, "Page.d405a8.lua"), 'print("page")\n');
+    fs.writeFileSync(path.join(stubDir, "Live.aaaaaa.lua"), 'print("live")\n');
+    const live = new Set(["aaaaaa", "-1"]);
+    const { nestedOnly } = listNestedOnlyStubGuids(stubDir, [stubDir], live);
+    assertEq(nestedOnly.includes("d405a8"), true, "missing live GUID is nested-only");
+    assertEq(nestedOnly.includes("aaaaaa"), false, "live GUID is not nested-only");
+    assertEq(nestedOnly.includes("-1"), false, "Global is never nested-only");
+  } finally {
+    fs.rmSync(stubDir, { recursive: true, force: true });
+  }
+
+  const findScript = buildFindParentBagsScript(["d405a8", "5166e7"]);
+  if (!findScript.includes('"d405a8"') || !findScript.includes("getObjects()")) {
+    throw new Error("buildFindParentBagsScript should embed GUIDs and scan containers");
+  }
+
   console.log("smoke-units: OK");
 };
 

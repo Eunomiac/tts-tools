@@ -158,6 +158,22 @@ const visitObject = (
 };
 
 /**
+ * Apply bundled scripts to one object tree (the object itself plus ContainedObjects /
+ * ChildObjects / States). Mutates `object` and removes matched GUIDs from `scripts`.
+ * `stats.missingInSave` is whatever remains in `scripts` after the walk.
+ */
+export const applyScriptsToObjectTree = (
+  object: TTSObject,
+  scripts: Map<string, ScriptPayload>,
+  options: ApplyScriptsOptions = {}
+): ApplyScriptsStats => {
+  const stats: ApplyScriptsStats = { updated: 0, skippedGlobal: 0, missingInSave: [] };
+  visitObject(object, scripts, stats, options.preserveGlobal === true);
+  stats.missingInSave = [...scripts.keys()];
+  return stats;
+};
+
+/**
  * Apply bundled scripts to a save JSON object.
  * Global lives on the save root (`LuaScript` / `XmlUI`), not as an ObjectStates entry.
  */

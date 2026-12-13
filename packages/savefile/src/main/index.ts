@@ -1,5 +1,6 @@
 export { bundleObject, bundleSave } from "./bundle";
 export {
+  applyScriptsToObjectTree,
   applyScriptsToSave,
   applyScriptsToSaveFile,
   bundleIntoSaveFiles,
