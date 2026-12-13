@@ -147,7 +147,7 @@ export const writeOutputFile = async (fileName: string, content: string, bundled
   return writeFile(getOutputPath(bundled), fileName, content);
 };
 
-const getWorkspaceRoot = (): Uri => {
+export const getWorkspaceRoot = (): Uri => {
   if (!workspace.workspaceFolders) {
     throw new Error("No workspace selected");
   }

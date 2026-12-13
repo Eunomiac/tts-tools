@@ -9,19 +9,35 @@ import {
   window,
 } from "vscode";
 
-/** Scheme used on TTS Objects tree rows that came from ContainedObjects. */
-export const TTS_CONTAINED_SCHEME = "tts-contained";
+/** Scheme for TTS Objects tree row decorations (custom color and/or contained badge). */
+export const TTS_OBJECT_SCHEME = "tts-object";
 
-export const containedObjectUri = (guid: string, containerGuid: string): Uri =>
-  Uri.from({
-    scheme: TTS_CONTAINED_SCHEME,
+export const customObjectUri = (
+  guid: string,
+  options: { color?: string; containedIn?: string } = {}
+): Uri => {
+  const params = new URLSearchParams();
+  if (options.color) {
+    params.set("color", options.color);
+  }
+  if (options.containedIn) {
+    params.set("container", options.containedIn);
+  }
+  const query = params.toString();
+  return Uri.from({
+    scheme: TTS_OBJECT_SCHEME,
     path: `/${guid}`,
-    query: `container=${encodeURIComponent(containerGuid)}`,
+    ...(query ? { query } : {}),
   });
+};
+
+/** @deprecated use customObjectUri */
+export const containedObjectUri = (guid: string, containerGuid: string): Uri =>
+  customObjectUri(guid, { containedIn: containerGuid });
 
 /**
- * Muted/orange decoration for bagged objects in the TTS Objects list.
- * (VS Code tree items have no italic font API; color + badge stand in.)
+ * Applies user-chosen ThemeColor overrides. Contained rows may show a ⊂ badge
+ * without a forced color.
  */
 export class ContainedObjectDecorationProvider implements FileDecorationProvider {
   private readonly _onDidChange = new EventEmitter<undefined>();
@@ -32,23 +48,31 @@ export class ContainedObjectDecorationProvider implements FileDecorationProvider
   }
 
   provideFileDecoration(uri: Uri, _token: CancellationToken): FileDecoration | undefined {
-    if (uri.scheme !== TTS_CONTAINED_SCHEME) {
+    if (uri.scheme !== TTS_OBJECT_SCHEME) {
       return undefined;
     }
-    const container = new URLSearchParams(uri.query).get("container") ?? "?";
+    const params = new URLSearchParams(uri.query);
+    const color = params.get("color");
+    const container = params.get("container");
+    if (!color && !container) {
+      return undefined;
+    }
     return {
-      color: new ThemeColor("charts.orange"),
-      badge: "⊂",
-      tooltip: `Inside container ${container}. Get Object / Locate Object / Update Object need it on the table.`,
+      ...(color ? { color: new ThemeColor(color) } : {}),
+      ...(container ? { badge: "⊂", tooltip: `Inside container ${container}` } : {}),
       propagate: false,
     };
   }
 }
 
-export const registerContainedObjectDecorations = (): { dispose: () => void } => {
+export const registerContainedObjectDecorations = (): {
+  dispose: () => void;
+  refresh: () => void;
+} => {
   const provider = new ContainedObjectDecorationProvider();
   const registration = window.registerFileDecorationProvider(provider);
   return {
     dispose: () => registration.dispose(),
+    refresh: () => provider.refresh(),
   };
 };

@@ -22,9 +22,14 @@ In this case the selection dialog is skipped and the object from the view is use
 
 | Get Objects
 | Get the scripts of all objects currently on the table (including `Global`), **and** scripted objects inside live bags/containers (`ContainedObjects`).
-Bagged rows show with an orange archive icon and a `⊂` container GUID description.
+Bagged rows show with a `▶` italic-looking label and a `contained ·` container GUID description.
+List names strip TTS Nickname rich-text by default; use *Customize Object Display…* for a permanent label/color/icon (`.tts/object-display.json`).
 Scripts are unbundled while doing so, but a bundled reference is kept as well (see xref:bundling.adoc[]).
 This command is also automatically executed whenever you load a new game in TTS.
+
+| Customize Object Display…
+| Set the TTS Objects list name, theme color, and icon for one GUID without changing the in-game Nickname/tooltip.
+Available on table and contained rows.
 
 | Get Object
 | Refresh **one** selected object from the **live** table in TTS (`getObjectFromGUID` + `getJSON`).

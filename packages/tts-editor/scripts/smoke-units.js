@@ -232,6 +232,7 @@ const main = async () => {
     buildFindParentBagsScript,
   } = require("../out/io/nestedContainerScriptsCore");
   const { collectContainedScriptStates, buildListContainerGuidsScript } = require("../out/io/expandContainedScripts");
+  const { stripTtsMarkup, defaultDisplayLabel, toItalicLabel } = require("../out/io/objectDisplayCore");
 
   const bagTree = {
     GUID: "bag1",
@@ -303,6 +304,25 @@ const main = async () => {
   assertEq(containedByGuid.get("nest1"), "bag1", "nested GUID maps to container");
   if (!buildListContainerGuidsScript().includes("getObjects()")) {
     throw new Error("buildListContainerGuidsScript should scan containers");
+  }
+
+  assertEq(
+    stripTtsMarkup("[FFDD00][b]BLOOD SURGE[/b][-]\n• LEFT-Click"),
+    "BLOOD SURGE • LEFT-Click",
+    "stripTtsMarkup removes color/bold tags"
+  );
+  assertEq(
+    defaultDisplayLabel("[9E39FF][b]ROUSE[/b][-]", "Custom_Model_Bag", "abc"),
+    "ROUSE",
+    "defaultDisplayLabel prefers stripped nickname"
+  );
+  const italicBag = toItalicLabel("Bag");
+  if (italicBag === "Bag" || italicBag.length < 3) {
+    throw new Error(`toItalicLabel should remap letters, got ${JSON.stringify(italicBag)}`);
+  }
+  const containedLabel = `▶ ${toItalicLabel(defaultDisplayLabel("[b]Page[/b]", "Custom_Tile", "g1"))}`;
+  if (!containedLabel.startsWith("▶ ")) {
+    throw new Error(`contained label should start with ▶, got ${JSON.stringify(containedLabel)}`);
   }
 
   console.log("smoke-units: OK");

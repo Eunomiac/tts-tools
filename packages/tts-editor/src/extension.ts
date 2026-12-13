@@ -3,12 +3,14 @@ import { ExtensionContext, commands, window, workspace } from "vscode";
 import { bundleIntoSave } from "./command/bundleIntoSave";
 import { claimEditorPort, forceClaimEditorPort, releaseEditorPort } from "./command/claimEditorPort";
 import createUi from "./command/createUi";
+import customizeObjectDisplay from "./command/customizeObjectDisplay";
 import executeScript from "./command/executeScript";
 import getObject from "./command/getObject";
 import getScripts from "./command/getScripts";
 import goToLastError from "./command/goToLastError";
 import openBundledScript from "./command/openBundledScript";
 import unbundleLibrary from "./command/unbundleLibrary";
+import { watchObjectDisplayFile } from "./io/objectDisplayStore";
 import {
   saveAndPlay,
   saveAndPlayBundled,
@@ -50,7 +52,14 @@ export function activate(context: ExtensionContext) {
       treeDataProvider: viewProvider,
     });
     context.subscriptions.push(view);
-    context.subscriptions.push(registerContainedObjectDecorations());
+    const decorations = registerContainedObjectDecorations();
+    context.subscriptions.push(decorations);
+    context.subscriptions.push(
+      watchObjectDisplayFile(() => {
+        viewProvider.refresh();
+        decorations.refresh();
+      })
+    );
 
     const adapter = new TTSAdapter(plugin);
     activeAdapter = adapter;
@@ -79,6 +88,7 @@ export function activate(context: ExtensionContext) {
     registerCommand("updateObject", updateObject(plugin, adapter));
     registerCommand("updateObjectState", updateObjectState(plugin, adapter));
     registerCommand("unbundleLibrary", unbundleLibrary(adapter));
+    registerCommand("customizeObjectDisplay", customizeObjectDisplay(plugin));
 
     registerMacro("getObjectState");
     registerMacro("getRuntimeUi");
@@ -130,6 +140,7 @@ export function activate(context: ExtensionContext) {
       "updateView",
       "openBundledScript",
       "createUi",
+      "customizeObjectDisplay",
       "updateObject",
       "updateObjectState",
       "unbundleLibrary",

@@ -3,7 +3,6 @@ import {
   EventEmitter,
   MarkdownString,
   ProviderResult,
-  ThemeColor,
   ThemeIcon,
   TreeDataProvider,
   TreeItem,
@@ -14,9 +13,14 @@ import {
 import { getOutputFileUri } from "../io/files";
 import { isContainedObject, LoadedObject } from "../model/objectData";
 import { Plugin } from "../plugin";
-import { getObjectType } from "../tts/objectType";
-import { objectTypeIcon } from "../tts/objectIcon";
-import { containedObjectUri } from "./containedObjectDecoration";
+import { customObjectUri } from "./containedObjectDecoration";
+import {
+  getOverrideForObject,
+  resolveBaseLabel,
+  resolveDisplayColorId,
+  resolveIconPath,
+  resolveTreeLabel,
+} from "./objectDisplayResolve";
 
 export class TTSObjectTreeProvider implements TreeDataProvider<TTSItem> {
   private plugin: Plugin;
@@ -54,23 +58,20 @@ export class TTSObjectTreeProvider implements TreeDataProvider<TTSItem> {
   private getLoadedObjects() {
     const elements = this.plugin.getLoadedObjects().map((o) => new TTSObjectItem(o));
     elements.sort((a, b) => {
-      const nameA = a.object.name;
-      const nameB = b.object.name;
-      if (nameA === "Global") {
+      if (a.object.isGlobal) {
         return -1;
       }
-      if (nameB === "Global") {
+      if (b.object.isGlobal) {
         return 1;
       }
 
-      // Contained objects after on-table objects, then by name.
       const aContained = isContainedObject(a.object) ? 1 : 0;
       const bContained = isContainedObject(b.object) ? 1 : 0;
       if (aContained !== bContained) {
         return aContained - bContained;
       }
 
-      const nameCompare = a.object.name.localeCompare(b.object.name);
+      const nameCompare = resolveBaseLabel(a.object).localeCompare(resolveBaseLabel(b.object));
       if (nameCompare === 0) {
         return a.object.guid.localeCompare(b.object.guid);
       }
@@ -104,44 +105,53 @@ export class TTSObjectItem extends TreeItem {
 
   constructor(object: LoadedObject) {
     const contained = isContainedObject(object);
-    // TreeItem has no fontStyle API; use italic-looking description + orange decoration/icon.
-    super(object.name, TreeItemCollapsibleState.Collapsed);
+    super(resolveTreeLabel(object), TreeItemCollapsibleState.Collapsed);
 
     this.object = object;
-    this.iconPath = this.getIcon();
+    this.iconPath = resolveIconPath(object);
+
+    const override = getOverrideForObject(object);
+    const colorId = resolveDisplayColorId(object);
+
     if (object.isGlobal) {
       this.contextValue = "global";
     } else if (contained) {
       this.contextValue = "object.contained";
-      this.description = `⊂ ${object.containedInGuid}`;
-      this.resourceUri = containedObjectUri(object.guid, object.containedInGuid!);
+      this.description = `contained · ${object.containedInGuid}`;
+      this.resourceUri = customObjectUri(object.guid, {
+        containedIn: object.containedInGuid,
+        // Contained rows never get a color decoration (plan).
+      });
       const tip = new MarkdownString();
       tip.appendMarkdown(
-        `*Contained* in \`${object.containedInGuid}\`  \nGUID \`${object.guid}\`  \n\n` +
+        `*Contained* in \`${object.containedInGuid}\`  \n` +
+          `Display: \`${resolveBaseLabel(object)}\`  \n` +
+          `GUID \`${object.guid}\`  \n\n` +
           `Get Object, Locate Object, and Update Object need this object on the table.`
       );
       this.tooltip = tip;
     } else {
       this.contextValue = "object";
       this.description = object.guid;
+      if (colorId || override) {
+        this.resourceUri = customObjectUri(object.guid, { color: colorId });
+      }
+      if (override) {
+        const tip = new MarkdownString();
+        tip.appendMarkdown(
+          `Custom display name  \nGUID \`${object.guid}\`  \n` +
+            (override.color ? `Color: \`${override.color}\`  \n` : "") +
+            (override.icon ? `Icon: \`${override.icon}\`` : "")
+        );
+        this.tooltip = tip;
+      }
     }
 
     if (object.hasUi) {
       this.contextValue += ".ui";
     }
   }
-
-  private getIcon = () => {
-    if (this.object.isGlobal) {
-      return new ThemeIcon("globe");
-    }
-    if (isContainedObject(this.object)) {
-      return new ThemeIcon("archive", new ThemeColor("charts.orange"));
-    }
-
-    return objectTypeIcon(getObjectType(this.object.data));
-  };
-};
+}
 
 export class TTSFileItem extends TreeItem {
   public readonly object: LoadedObject;

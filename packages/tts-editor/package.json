@@ -6,7 +6,7 @@
   },
   "publisher": "eunomiac",
   "description": "Community fork of Sebastian Stern’s TTS Editor — External Editor API for Tabletop Simulator (scripts, XmlUI bundling, objects). Not affiliated with Berserk Games.",
-  "version": "3.1.3",
+  "version": "3.1.4",
   "engines": {
     "vscode": "^1.96.0"
   },
@@ -167,6 +167,12 @@
         "command": "ttsEditor.createUi",
         "title": "Create UI",
         "category": "TTS Editor"
+      },
+      {
+        "command": "ttsEditor.customizeObjectDisplay",
+        "title": "Customize Object Display…",
+        "category": "TTS Editor",
+        "icon": "$(edit)"
       },
       {
         "command": "ttsEditor.unbundleLibrary",
@@ -406,6 +412,10 @@
         {
           "command": "ttsEditor.createUi",
           "when": "view == ttsEditor.objectView && (viewItem =~ /^object/ || viewItem =~ /^global/) && !(viewItem =~ /\\.ui/)"
+        },
+        {
+          "command": "ttsEditor.customizeObjectDisplay",
+          "when": "view == ttsEditor.objectView && (viewItem =~ /^object/ || viewItem =~ /^global/)"
         },
         {
           "command": "ttsEditor.locateObject",

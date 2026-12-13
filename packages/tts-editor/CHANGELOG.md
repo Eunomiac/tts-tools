@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.4] - 2026-12-13
+
+### Added
+
+- **Customize Object Display…** Right-click any TTS Objects row (including bagged) to set a list name, theme color, and icon. Stored per GUID in `.tts/object-display.json`. Does not change the in-game Nickname/tooltip. Tree labels strip TTS rich-text markup by default when no override exists.
+
+### Changed
+
+- **Contained rows:** italic-looking label with a `▶` prefix and `contained · guid` description — no forced orange color. Get / Locate / Update Object remain hidden for contained rows.
+
 ## [3.1.3] - 2026-12-13
 
 ### Changed
