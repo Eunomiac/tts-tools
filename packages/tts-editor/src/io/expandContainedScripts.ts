@@ -1,22 +1,9 @@
 import type { TTSObject } from "@tts-tools/savefile";
 
 import type { IncomingJsonObject } from "../tts/externalEditorApi";
+import { buildListContainerGuidsScript } from "./containerScanLua";
 
-/** Lua: return GUIDs of objects that support getObjects() (bags / decks / etc.). */
-export const buildListContainerGuidsScript = (): string => `
-local parents = {}
-local all = getObjects()
-for i = 1, #all do
-  local o = all[i]
-  local ok, contained = pcall(function()
-    return o.getObjects()
-  end)
-  if ok and type(contained) == "table" and #contained > 0 then
-    parents[#parents + 1] = o.getGUID()
-  end
-end
-return JSON.encode(parents)
-`;
+export { buildListContainerGuidsScript } from "./containerScanLua";
 
 const displayName = (object: TTSObject): string => {
   if (typeof object.Nickname === "string" && object.Nickname.length > 0) {

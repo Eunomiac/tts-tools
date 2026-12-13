@@ -302,8 +302,13 @@ const main = async () => {
   assertEq(expandInto[0].guid, "nest1", "expand picks nested GUID");
   assertEq(expandInto[0].name, "Lord Lucien - p.3", "expand uses Nickname");
   assertEq(containedByGuid.get("nest1"), "bag1", "nested GUID maps to container");
-  if (!buildListContainerGuidsScript().includes("getObjects()")) {
-    throw new Error("buildListContainerGuidsScript should scan containers");
+  const listContainers = buildListContainerGuidsScript();
+  if (!listContainers.includes("isContainerObject") || !listContainers.includes("getObjects()")) {
+    throw new Error("buildListContainerGuidsScript should filter tags before getObjects");
+  }
+  const findParents = buildFindParentBagsScript(["d405a8"]);
+  if (!findParents.includes("isContainerObject") || !findParents.includes('"d405a8"')) {
+    throw new Error("buildFindParentBagsScript should filter tags and embed GUIDs");
   }
 
   assertEq(

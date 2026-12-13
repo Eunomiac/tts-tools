@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.5] - 2026-12-13
+
+### Fixed
+
+- **Get Objects no longer spam-errors lights and assetbundles.** Container discovery only calls `getObjects()` on bag/deck-like object tags. TTS still logs failed `getObjects()` even inside `pcall`, which produced a console line per non-container.
+
 ## [3.1.4] - 2026-12-13
 
 ### Added
