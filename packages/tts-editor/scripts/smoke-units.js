@@ -21,6 +21,11 @@ const {
   resolveModule,
   unbundleRootModule,
 } = require("../out/io/bundle");
+const {
+  buildObjectSyncSummary,
+  formatObjectSyncFailure,
+  isObjectSyncReadyForSaveAndPlay,
+} = require("../out/io/objectSyncResult");
 const { parseNetstatListeningPids } = require("../../tts-gateway/dist/ports/editorPort");
 
 const assertEq = (actual, expected, label) => {
@@ -202,6 +207,25 @@ const main = async () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+
+  const ready = buildObjectSyncSummary("incremental", 40, 40, 39, []);
+  assertEq(ready.incomplete, false, "complete sync is not incomplete");
+  assertEq(isObjectSyncReadyForSaveAndPlay(ready), true, "complete sync is ready for Save & Play");
+
+  const empty = buildObjectSyncSummary("incremental", 40, 1, 0, []);
+  assertEq(empty.incomplete, true, "Global-only sync is incomplete");
+  assertEq(isObjectSyncReadyForSaveAndPlay(empty), false, "Global-only sync blocks Save & Play");
+  if (!formatObjectSyncFailure(empty).includes("incomplete")) {
+    throw new Error("formatObjectSyncFailure should mention incomplete");
+  }
+
+  const short = buildObjectSyncSummary("incremental", 40, 10, 9, ["abc123: boom"]);
+  assertEq(short.incomplete, true, "short count is incomplete");
+  assertEq(isObjectSyncReadyForSaveAndPlay(short), false, "short count blocks Save & Play");
+
+  const echo = buildObjectSyncSummary("echo", 5, 5, 4, []);
+  assertEq(isObjectSyncReadyForSaveAndPlay(echo), true, "echo path does not block Save & Play");
+
   console.log("smoke-units: OK");
 };
 

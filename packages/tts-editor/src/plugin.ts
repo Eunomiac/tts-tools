@@ -10,6 +10,7 @@ export class Plugin {
   public readonly fileHandler: FileHandler;
   private output: OutputChannel;
   private portStatus: StatusBarItem;
+  private objectsStatus: StatusBarItem;
   private loadedObjects: Map<string, LoadedObject> = new Map();
   /**
    * Last object JSON known to match the table. Later `data.json` edits are whatever differs from this.
@@ -22,13 +23,17 @@ export class Plugin {
     this.output = window.createOutputChannel("TTS Editor");
     this.portStatus = window.createStatusBarItem("tts.portStatus", StatusBarAlignment.Left, -1);
     this.portStatus.command = "ttsEditor.forceClaimEditorPort";
+    this.objectsStatus = window.createStatusBarItem("tts.objectsStatus", StatusBarAlignment.Left, -2);
+    this.objectsStatus.command = "ttsEditor.getObjects";
 
     this.setPortStatus("released");
+    this.setObjectsStatus(0, 0);
   }
 
   resetLoadedObjects = () => {
     this.loadedObjects.clear();
     this.tableSnapshots.clear();
+    this.setObjectsStatus(0, 0);
 
     command.refreshView();
   };
@@ -76,6 +81,7 @@ export class Plugin {
         };
 
     this.loadedObjects.set(guid, loadedObject);
+    this.refreshObjectsStatusFromLoaded();
 
     command.refreshView();
   };
@@ -83,8 +89,34 @@ export class Plugin {
   removeLoadedObject = (guid: string) => {
     this.loadedObjects.delete(guid);
     this.tableSnapshots.delete(guid);
+    this.refreshObjectsStatusFromLoaded();
 
     command.refreshView();
+  };
+
+  /** Update the TTS Objects status chip (loaded count). Click runs Get Objects. */
+  setObjectsStatus = (loaded: number, nonGlobalLoaded?: number, detail?: string) => {
+    const nonGlobal = nonGlobalLoaded ?? Math.max(0, loaded - (this.loadedObjects.has("-1") ? 1 : 0));
+    if (loaded <= 0) {
+      this.objectsStatus.text = "$(symbol-object) TTS Objects: 0 — Get Objects";
+      this.objectsStatus.tooltip =
+        detail ??
+        "No scripted objects are loaded in the editor. Click to Get Objects (required before Save & Play).";
+      this.objectsStatus.backgroundColor = new ThemeColor("statusBarItem.warningBackground");
+    } else {
+      this.objectsStatus.text = `$(symbol-object) TTS Objects: ${loaded}`;
+      this.objectsStatus.tooltip =
+        detail ??
+        `${loaded} objects loaded (${nonGlobal} non-Global). Click to refresh with Get Objects.`;
+      this.objectsStatus.backgroundColor = undefined;
+    }
+    this.objectsStatus.show();
+  };
+
+  refreshObjectsStatusFromLoaded = () => {
+    const loaded = this.loadedObjects.size;
+    const nonGlobal = [...this.loadedObjects.values()].filter((object) => !object.isGlobal).length;
+    this.setObjectsStatus(loaded, nonGlobal);
   };
 
   getLoadedObject = (guid: string): LoadedObject | undefined => {
@@ -190,6 +222,7 @@ export class Plugin {
 
   dispose = () => {
     this.portStatus.dispose();
+    this.objectsStatus.dispose();
     this.output.dispose();
   };
 }

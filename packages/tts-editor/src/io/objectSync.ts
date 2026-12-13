@@ -5,13 +5,18 @@ import { resolveGlobalObjectLua, unbundleRootModule, unbundleXml } from "./bundl
 import { getOutputFileUri, getOutputPath, hasOutputFile, readOutputFile, writeOutputFile } from "./files";
 import { Plugin } from "../plugin";
 import { IncomingJsonObject, OutgoingJsonObject } from "../tts/externalEditorApi";
+import {
+  buildObjectSyncSummary,
+  ObjectReadMode,
+  ObjectSyncSummary,
+} from "./objectSyncResult";
 
-/**
- * - `echo`: our own Save & Play reload — only refresh what we just sent.
- * - `incremental`: write scripts from the payload; fetch `getJSON` only for objects without a `data.json`.
- * - `full`: fetch `getJSON` for every object (what the original extension always did).
- */
-export type ObjectReadMode = "echo" | "incremental" | "full";
+export type { ObjectReadMode, ObjectSyncSummary } from "./objectSyncResult";
+export {
+  buildObjectSyncSummary,
+  formatObjectSyncFailure,
+  isObjectSyncReadyForSaveAndPlay,
+} from "./objectSyncResult";
 
 export interface ObjectSyncDeps {
   plugin: Plugin;
@@ -132,10 +137,38 @@ export const looksLikeXmlIncludeStub = (content: string): boolean => {
 
 export { looksLikeLuaRequireStub } from "./bundle";
 
+const ensureLoadedFromFailure = (
+  plugin: Plugin,
+  guid: string,
+  objectName: string,
+  fileName: string,
+  script: string | undefined,
+  ui: string | undefined
+) => {
+  if (plugin.getLoadedObject(guid)) {
+    return;
+  }
+  plugin.setLoadedObject({
+    isGlobal: false,
+    name: objectName,
+    guid,
+    fileName,
+    data: {
+      Name: objectName,
+      LuaScript: script ?? "",
+      XmlUI: ui,
+    } as ObjectData,
+  });
+};
+
 /**
  * Reconcile `.tts` object files from a TTS scriptStates payload without a blind wipe.
+ * One object's failure does not abort the rest of the inventory.
  */
-export const reconcileObjectsFromState = async (deps: ObjectSyncDeps, request: ObjectSyncRequest): Promise<void> => {
+export const reconcileObjectsFromState = async (
+  deps: ObjectSyncDeps,
+  request: ObjectSyncRequest
+): Promise<ObjectSyncSummary> => {
   const { plugin, getObjectData, debug } = deps;
   const {
     mode,
@@ -147,6 +180,7 @@ export const reconcileObjectsFromState = async (deps: ObjectSyncDeps, request: O
     deleteStaleFiles = true,
   } = request;
   const log = debug ?? (() => undefined);
+  const failures: string[] = [];
 
   plugin.setStatus(`Syncing ${scriptStates.length} scripts (${mode})`);
   log(`objectSync mode=${mode} count=${scriptStates.length}`);
@@ -155,6 +189,15 @@ export const reconcileObjectsFromState = async (deps: ObjectSyncDeps, request: O
   for (const sent of sentScripts ?? []) {
     sentByGuid.set(sent.guid, sent);
   }
+
+  const summarize = (): ObjectSyncSummary => {
+    const loadedObjects = plugin.getLoadedObjects();
+    const loaded = loadedObjects.length;
+    const nonGlobalLoaded = loadedObjects.filter((object) => !object.isGlobal).length;
+    const expected =
+      mode === "echo" && sentScripts && sentScripts.length > 0 ? sentScripts.length : scriptStates.length;
+    return buildObjectSyncSummary(mode, expected, loaded, nonGlobalLoaded, failures);
+  };
 
   const writeGlobalFiles = async (script: string | undefined, ui: string | undefined) => {
     const fileName = "Global";
@@ -165,7 +208,6 @@ export const reconcileObjectsFromState = async (deps: ObjectSyncDeps, request: O
       const existing = await readOutputFile(`${fileName}.xml`, "script");
       return existing !== undefined && looksLikeXmlIncludeStub(existing);
     };
-    // The echo is our own Save & Play: objects/Global.* already holds what was sent, so only refresh the bundle.
     if (script !== undefined) {
       await writeIfChanged(`${fileName}.lua`, script, "bundle");
       if (mode !== "echo") {
@@ -196,32 +238,48 @@ export const reconcileObjectsFromState = async (deps: ObjectSyncDeps, request: O
     });
   };
 
-  // Echo: always flush what we sent to .tts/bundled (TTS may omit some GUIDs from scriptStates)
   if (mode === "echo" && sentScripts && sentScripts.length > 0) {
     for (const sent of sentScripts) {
-      if (sent.guid === "-1") {
-        await writeGlobalFiles(sent.script, sent.ui);
-        continue;
+      try {
+        if (sent.guid === "-1") {
+          await writeGlobalFiles(sent.script, sent.ui);
+          continue;
+        }
+        const incoming = scriptStates.find((s) => s.guid === sent.guid);
+        const { fileName } = resolveFileName(sent.guid, incoming?.name, plugin);
+        await writeScriptUiFromStates(fileName, sent.script, sent.ui, false);
+        const existing = plugin.getLoadedObject(sent.guid);
+        plugin.setLoadedObject({
+          isGlobal: false,
+          name: existing?.name ?? incoming?.name ?? sent.guid,
+          guid: sent.guid,
+          fileName,
+          data: {
+            ...(existing?.data ?? {}),
+            Name: (existing?.data as ObjectData | undefined)?.Name ?? incoming?.name ?? sent.guid,
+            LuaScript: sent.script ?? (existing?.data as ObjectData | undefined)?.LuaScript ?? "",
+            XmlUI: sent.ui ?? (existing?.data as ObjectData | undefined)?.XmlUI,
+          } as ObjectData,
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        failures.push(`${sent.guid}: ${message}`);
+        log(`objectSync echo failed for ${sent.guid}: ${message}`);
+        if (sent.guid !== "-1") {
+          const incoming = scriptStates.find((s) => s.guid === sent.guid);
+          const { fileName, objectName } = resolveFileName(sent.guid, incoming?.name, plugin);
+          ensureLoadedFromFailure(plugin, sent.guid, objectName, fileName, sent.script, sent.ui);
+        }
       }
-      const incoming = scriptStates.find((s) => s.guid === sent.guid);
-      const { fileName } = resolveFileName(sent.guid, incoming?.name, plugin);
-      await writeScriptUiFromStates(fileName, sent.script, sent.ui, false);
-      const existing = plugin.getLoadedObject(sent.guid);
-      plugin.setLoadedObject({
-        isGlobal: false,
-        name: existing?.name ?? incoming?.name ?? sent.guid,
-        guid: sent.guid,
-        fileName,
-        data: {
-          ...(existing?.data ?? {}),
-          Name: (existing?.data as ObjectData | undefined)?.Name ?? incoming?.name ?? sent.guid,
-          LuaScript: sent.script ?? (existing?.data as ObjectData | undefined)?.LuaScript ?? "",
-          XmlUI: sent.ui ?? (existing?.data as ObjectData | undefined)?.XmlUI,
-        } as ObjectData,
-      });
     }
     log(`objectSync echo flushed ${sentScripts.length} sent scripts to disk`);
-    return;
+    const summary = summarize();
+    if (failures.length > 0) {
+      void window.showWarningMessage(
+        `Object sync had ${failures.length} failure(s). See TTS Editor output for details.`
+      );
+    }
+    return summary;
   }
 
   const seenGuids = new Set<string>();
@@ -229,151 +287,178 @@ export const reconcileObjectsFromState = async (deps: ObjectSyncDeps, request: O
   for (const incoming of scriptStates) {
     const guid = incoming.guid;
     seenGuids.add(guid);
-
-    if (guid === "-1") {
-      const script = sentByGuid.get("-1")?.script ?? incoming.script;
-      const ui = sentByGuid.get("-1")?.ui ?? incoming.ui;
-      await writeGlobalFiles(script, ui);
-      continue;
-    }
-
-    const sent = sentByGuid.get(guid);
-    const script = mode === "echo" ? (sent?.script ?? incoming.script) : incoming.script;
-    const ui = mode === "echo" ? (sent?.ui ?? incoming.ui) : incoming.ui;
     const { fileName, objectName } = resolveFileName(guid, incoming.name, plugin);
 
-    if (mode === "full") {
-      const bundledData = await getObjectData(guid);
-      if (!bundledData) {
-        log(`objectSync full: object ${guid} missing in TTS`);
+    try {
+      if (guid === "-1") {
+        const script = sentByGuid.get("-1")?.script ?? incoming.script;
+        const ui = sentByGuid.get("-1")?.ui ?? incoming.ui;
+        await writeGlobalFiles(script, ui);
         continue;
       }
-      const unbundledData = unbundleObject(bundledData);
-      const jsonName = bundledData.Nickname?.length > 0 ? bundledData.Nickname : bundledData.Name ?? "Object";
-      const fullFileName = `${sanitizeBaseName(jsonName)}.${guid}`;
 
-      // Drop stale Name.guid.* files if nickname changed
-      if (fullFileName !== fileName && deleteStaleFiles) {
-        await deleteFilesForGuid(guid);
-      }
+      const sent = sentByGuid.get(guid);
+      const script = mode === "echo" ? (sent?.script ?? incoming.script) : incoming.script;
+      const ui = mode === "echo" ? (sent?.ui ?? incoming.ui) : incoming.ui;
 
-      await writeOutputFile(`${fullFileName}.data.json`, JSON.stringify(unbundledData, null, 2));
-      plugin.rememberTableSnapshot(guid, unbundledData);
-      if (unbundledData.LuaScript !== undefined) {
-        const scriptFile = await writeOutputFile(`${fullFileName}.lua`, unbundledData.LuaScript);
-        if (openFiles) {
-          window.showTextDocument(scriptFile);
+      if (mode === "full") {
+        const bundledData = await getObjectData(guid);
+        if (!bundledData) {
+          log(`objectSync full: object ${guid} missing in TTS`);
+          ensureLoadedFromFailure(plugin, guid, objectName, fileName, script, ui);
+          failures.push(`${guid}: missing in TTS during full sync`);
+          continue;
         }
-        if (bundledData.LuaScript !== undefined) {
-          await writeOutputFile(`${fullFileName}.lua`, bundledData.LuaScript, "bundle");
+        const unbundledData = unbundleObject(bundledData);
+        const jsonName = bundledData.Nickname?.length > 0 ? bundledData.Nickname : bundledData.Name ?? "Object";
+        const fullFileName = `${sanitizeBaseName(jsonName)}.${guid}`;
+
+        if (fullFileName !== fileName && deleteStaleFiles) {
+          await deleteFilesForGuid(guid);
         }
-      }
-      if (unbundledData.XmlUI !== undefined) {
-        await writeOutputFile(`${fullFileName}.xml`, unbundledData.XmlUI);
-        if (bundledData.XmlUI !== undefined) {
-          await writeOutputFile(`${fullFileName}.xml`, bundledData.XmlUI, "bundle");
-        }
-      }
 
-      plugin.setLoadedObject({
-        isGlobal: false,
-        name: jsonName,
-        guid,
-        fileName: fullFileName,
-        data: unbundledData as unknown as ObjectData,
-      });
-      continue;
-    }
-
-    // echo + incremental: prefer scriptStates (and sent scripts on echo) for Lua/XML
-    await writeScriptUiFromStates(fileName, script, ui, openFiles);
-
-    if (mode === "incremental") {
-      const dataFile = `${fileName}.data.json`;
-      if (await hasOutputFile(dataFile)) {
-        const raw = await readOutputFile(dataFile);
-        if (raw) {
-          try {
-            const data = JSON.parse(raw) as ObjectData;
-            // First time we see this file, it is the table snapshot. Later reads must not replace that
-            // snapshot, or hand-edits already in the file would look like they had always been there.
-            plugin.rememberTableSnapshot(guid, data, true);
-            if (script !== undefined) {
-              data.LuaScript = script;
-            }
-            if (ui !== undefined) {
-              data.XmlUI = ui;
-            }
-            const diskName =
-              (typeof data.Nickname === "string" && data.Nickname.length > 0 && data.Nickname) ||
-              (typeof data.Name === "string" && data.Name) ||
-              objectName;
-            plugin.setLoadedObject({
-              isGlobal: false,
-              name: diskName,
-              guid,
-              fileName,
-              data,
-            });
-            continue;
-          } catch (e) {
-            log(`objectSync: bad data.json for ${guid}: ${e}`);
+        await writeOutputFile(`${fullFileName}.data.json`, JSON.stringify(unbundledData, null, 2));
+        plugin.rememberTableSnapshot(guid, unbundledData);
+        if (unbundledData.LuaScript !== undefined) {
+          const scriptFile = await writeOutputFile(`${fullFileName}.lua`, unbundledData.LuaScript);
+          if (openFiles) {
+            window.showTextDocument(scriptFile);
+          }
+          if (bundledData.LuaScript !== undefined) {
+            await writeOutputFile(`${fullFileName}.lua`, bundledData.LuaScript, "bundle");
           }
         }
-      }
+        if (unbundledData.XmlUI !== undefined) {
+          await writeOutputFile(`${fullFileName}.xml`, unbundledData.XmlUI);
+          if (bundledData.XmlUI !== undefined) {
+            await writeOutputFile(`${fullFileName}.xml`, bundledData.XmlUI, "bundle");
+          }
+        }
 
-      const bundledData = await getObjectData(guid);
-      if (bundledData) {
-        const unbundledData = unbundleObject(bundledData);
-        await writeOutputFile(dataFile, JSON.stringify(unbundledData, null, 2));
-        plugin.rememberTableSnapshot(guid, unbundledData);
-        const jsonName =
-          bundledData.Nickname?.length > 0 ? bundledData.Nickname : bundledData.Name ?? objectName;
         plugin.setLoadedObject({
           isGlobal: false,
           name: jsonName,
           guid,
-          fileName,
+          fileName: fullFileName,
           data: unbundledData as unknown as ObjectData,
         });
         continue;
       }
-    }
 
-    // echo (or incremental fallback): keep a minimal but Name-safe ObjectData for the tree
-    const existing = plugin.getLoadedObject(guid);
-    const existingData = (existing?.data ?? {}) as Partial<ObjectData>;
-    plugin.setLoadedObject({
-      isGlobal: false,
-      name: objectName,
-      guid,
-      fileName,
-      data: {
-        ...existingData,
-        Name: existingData.Name ?? objectName,
-        LuaScript: script ?? existingData.LuaScript ?? "",
-        XmlUI: ui ?? existingData.XmlUI,
-      } as ObjectData,
-    });
-  }
-
-  if (mode === "echo" || !pruneMissing) {
-    return;
-  }
-
-  // Prune objects that vanished from the game (complete inventory only)
-  for (const loaded of plugin.getLoadedObjects()) {
-    if (loaded.isGlobal) {
-      continue;
-    }
-    if (!seenGuids.has(loaded.guid)) {
-      log(`objectSync prune ${loaded.guid}`);
-      if (deleteStaleFiles) {
-        await deleteFilesForGuid(loaded.guid);
+      try {
+        await writeScriptUiFromStates(fileName, script, ui, openFiles);
+      } catch (scriptError) {
+        const message = scriptError instanceof Error ? scriptError.message : String(scriptError);
+        failures.push(`${guid}: ${message}`);
+        log(`objectSync: script/ui write failed for ${guid}: ${message}`);
       }
-      plugin.removeLoadedObject(loaded.guid);
+
+      if (mode === "incremental") {
+        const dataFile = `${fileName}.data.json`;
+        if (await hasOutputFile(dataFile)) {
+          const raw = await readOutputFile(dataFile);
+          if (raw) {
+            try {
+              const data = JSON.parse(raw) as ObjectData;
+              plugin.rememberTableSnapshot(guid, data, true);
+              if (script !== undefined) {
+                data.LuaScript = script;
+              }
+              if (ui !== undefined) {
+                data.XmlUI = ui;
+              }
+              const diskName =
+                (typeof data.Nickname === "string" && data.Nickname.length > 0 && data.Nickname) ||
+                (typeof data.Name === "string" && data.Name) ||
+                objectName;
+              plugin.setLoadedObject({
+                isGlobal: false,
+                name: diskName,
+                guid,
+                fileName,
+                data,
+              });
+              continue;
+            } catch (e) {
+              log(`objectSync: bad data.json for ${guid}: ${e}`);
+            }
+          }
+        }
+
+        const bundledData = await getObjectData(guid);
+        if (bundledData) {
+          const unbundledData = unbundleObject(bundledData);
+          await writeOutputFile(dataFile, JSON.stringify(unbundledData, null, 2));
+          plugin.rememberTableSnapshot(guid, unbundledData);
+          const jsonName =
+            bundledData.Nickname?.length > 0 ? bundledData.Nickname : bundledData.Name ?? objectName;
+          plugin.setLoadedObject({
+            isGlobal: false,
+            name: jsonName,
+            guid,
+            fileName,
+            data: unbundledData as unknown as ObjectData,
+          });
+          continue;
+        }
+      }
+
+      const existing = plugin.getLoadedObject(guid);
+      const existingData = (existing?.data ?? {}) as Partial<ObjectData>;
+      plugin.setLoadedObject({
+        isGlobal: false,
+        name: objectName,
+        guid,
+        fileName,
+        data: {
+          ...existingData,
+          Name: existingData.Name ?? objectName,
+          LuaScript: script ?? existingData.LuaScript ?? "",
+          XmlUI: ui ?? existingData.XmlUI,
+        } as ObjectData,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      failures.push(`${guid}: ${message}`);
+      log(`objectSync failed for ${guid}: ${message}`);
+      ensureLoadedFromFailure(plugin, guid, objectName, fileName, incoming.script, incoming.ui);
     }
   }
+
+  if (mode !== "echo" && pruneMissing) {
+    for (const loaded of plugin.getLoadedObjects()) {
+      if (loaded.isGlobal) {
+        continue;
+      }
+      if (!seenGuids.has(loaded.guid)) {
+        log(`objectSync prune ${loaded.guid}`);
+        if (deleteStaleFiles) {
+          await deleteFilesForGuid(loaded.guid);
+        }
+        plugin.removeLoadedObject(loaded.guid);
+      }
+    }
+  }
+
+  const summary = summarize();
+  if (failures.length > 0) {
+    void window.showWarningMessage(
+      `Object sync had ${failures.length} failure(s). See TTS Editor output for details.`
+    );
+    for (const failure of failures) {
+      plugin.setStatus(`object sync failure: ${failure}`);
+    }
+  }
+  if (summary.incomplete) {
+    const message = `Object sync incomplete: loaded ${summary.loaded} of ${summary.scriptStates} from TTS (${summary.nonGlobalLoaded} non-Global).`;
+    log(message);
+    plugin.setStatus(message);
+  } else {
+    plugin.setStatus(
+      `Synced ${summary.loaded} objects (${summary.nonGlobalLoaded} non-Global, ${summary.mode})`
+    );
+  }
+  return summary;
 };
 
 const objectFileSuffixes = [".data.json", ".state.txt", ".lua", ".xml"];

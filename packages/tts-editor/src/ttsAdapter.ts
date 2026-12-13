@@ -25,9 +25,12 @@ import { isJsonObject, mergeLiveWithDataFileEdits } from "./io/mergeObjectUpdate
 import { ImportMutex } from "./io/importMutex";
 import {
   clearOutputFolders,
+  formatObjectSyncFailure,
+  isObjectSyncReadyForSaveAndPlay,
   looksLikeLuaRequireStub,
   looksLikeXmlIncludeStub,
   ObjectReadMode,
+  ObjectSyncSummary,
   reconcileObjectsFromState,
   removeOrphanedObjectFiles,
 } from "./io/objectSync";
@@ -70,6 +73,19 @@ export class TTSAdapter {
   private expectSaveAndPlayEcho = false;
   private forceFullResyncOnEcho = false;
   private pendingSentScripts: OutgoingJsonObject[] | undefined;
+  /**
+   * When Get Objects / Save & Play prerequisite sync is waiting for TTS's loadingANewGame
+   * + reconcile to finish. Completed in onLoadGame (including echo, which resolves waiters
+   * that should not be armed during Save & Play send).
+   */
+  private objectSyncWaiter:
+    | {
+        resolve: (summary: ObjectSyncSummary) => void;
+        reject: (error: Error) => void;
+        timer: ReturnType<typeof setTimeout>;
+      }
+    | undefined;
+  private objectSyncInFlight: Promise<ObjectSyncSummary> | undefined;
 
   public constructor(plugin: Plugin) {
     this.plugin = plugin;
@@ -289,17 +305,19 @@ export class TTSAdapter {
   };
 
   /**
-   * Retrieves scripts from currently open game.
+   * Retrieves scripts from the currently open game and waits until reconcile finishes.
+   * Save & Play always runs this first so the in-memory object list cannot be empty/stale.
    */
-  public getObjects = async () => {
-    await this.requireSession().getLuaScripts();
+  public getObjects = async (): Promise<ObjectSyncSummary> => {
+    return this.plugin.progress("Syncing objects from TTS", async () => this.syncObjectsFromTts());
   };
 
   /**
    * Sends the bundled scripts to TTS.
    *
-   * By default the Save & Play echo uses a fast sync (no wipe, no N× getJSON).
-   * Pass `fullResync: true` or enable `ttsEditor.resyncAfterSaveAndPlay` for a full getJSON rebuild.
+   * Always runs Get Objects (full inventory sync) first. By default the Save & Play echo
+   * then uses a fast sync (no wipe, no N× getJSON). Pass `fullResync: true` or enable
+   * `ttsEditor.resyncAfterSaveAndPlay` for a full getJSON rebuild on the echo.
    */
   public saveAndPlay = async (
     bundled: OutputType = "script",
@@ -307,6 +325,24 @@ export class TTSAdapter {
   ) => {
     try {
       await saveAllFiles();
+
+      const syncSummary = await this.plugin.progress("Syncing objects before Save & Play", async () =>
+        this.syncObjectsFromTts()
+      );
+      this.plugin.setObjectsStatus(
+        syncSummary.loaded,
+        syncSummary.nonGlobalLoaded,
+        syncSummary.incomplete
+          ? `Incomplete sync: ${syncSummary.loaded}/${syncSummary.scriptStates}`
+          : undefined
+      );
+
+      if (!isObjectSyncReadyForSaveAndPlay(syncSummary)) {
+        const message = formatObjectSyncFailure(syncSummary);
+        this.plugin.error(message);
+        window.showErrorMessage(message);
+        return;
+      }
 
       const { scripts, errors } = await this.plugin.progress("Bundling scripts", async () =>
         this.createScripts(bundled)
@@ -322,6 +358,7 @@ export class TTSAdapter {
       }
     } catch (e) {
       this.plugin.error(`${e}`);
+      window.showErrorMessage(`${e}`);
     }
   };
 
@@ -536,6 +573,63 @@ spawnObjectJSON({
     }
   };
 
+  /**
+   * Ask TTS for the current script inventory and wait until reconcile finishes.
+   * Shares one in-flight promise when Get Objects and Save & Play overlap.
+   */
+  private syncObjectsFromTts = async (): Promise<ObjectSyncSummary> => {
+    if (this.objectSyncInFlight) {
+      return this.objectSyncInFlight;
+    }
+
+    const pending = new Promise<ObjectSyncSummary>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.objectSyncWaiter) {
+          this.objectSyncWaiter = undefined;
+          reject(
+            new Error(
+              "Object sync timed out waiting for TTS (5 minutes). Is a game loaded and the gateway connected?"
+            )
+          );
+        }
+      }, 300_000);
+      this.objectSyncWaiter = { resolve, reject, timer };
+    });
+
+    this.objectSyncInFlight = pending.finally(() => {
+      this.objectSyncInFlight = undefined;
+    });
+
+    try {
+      await this.requireSession().getLuaScripts();
+    } catch (error) {
+      this.failObjectSyncWaiter(error instanceof Error ? error : new Error(String(error)));
+      throw error;
+    }
+
+    return pending;
+  };
+
+  private completeObjectSyncWaiter = (summary: ObjectSyncSummary) => {
+    const waiter = this.objectSyncWaiter;
+    if (!waiter) {
+      return;
+    }
+    this.objectSyncWaiter = undefined;
+    clearTimeout(waiter.timer);
+    waiter.resolve(summary);
+  };
+
+  private failObjectSyncWaiter = (error: Error) => {
+    const waiter = this.objectSyncWaiter;
+    if (!waiter) {
+      return;
+    }
+    this.objectSyncWaiter = undefined;
+    clearTimeout(waiter.timer);
+    waiter.reject(error);
+  };
+
   private onLoadGame = async (message: LoadingANewGame) => {
     this.plugin.debug("recieved onLoadGame");
     this.lastError = undefined;
@@ -562,28 +656,46 @@ spawnObjectJSON({
     const cleanUp = configuration.cleanUpOnLoad();
 
     const title = mode === "echo" ? "Updating scripts" : mode === "full" ? "Reading objects (full)" : "Syncing objects";
-    await this.importMutex.runExclusive(async () => {
-      await this.plugin.progress(title, async () => {
-        if (isCompleteInventory && cleanUp === "everything") {
-          await clearOutputFolders();
-          this.plugin.resetLoadedObjects();
-        }
+    let summary: ObjectSyncSummary | undefined;
+    try {
+      await this.importMutex.runExclusive(async () => {
+        await this.plugin.progress(title, async () => {
+          if (isCompleteInventory && cleanUp === "everything") {
+            await clearOutputFolders();
+            this.plugin.resetLoadedObjects();
+          }
 
-        await reconcileObjectsFromState(this.objectSyncDeps(), {
-          mode,
-          scriptStates: message.scriptStates,
-          sentScripts,
-          openFiles: false,
-          pruneMissing: isCompleteInventory,
-          preserveGlobalStubs: configuration.preserveGlobalStubs(),
-          deleteStaleFiles: cleanUp !== "nothing",
+          summary = await reconcileObjectsFromState(this.objectSyncDeps(), {
+            mode,
+            scriptStates: message.scriptStates,
+            sentScripts,
+            openFiles: false,
+            pruneMissing: isCompleteInventory,
+            preserveGlobalStubs: configuration.preserveGlobalStubs(),
+            deleteStaleFiles: cleanUp !== "nothing",
+          });
+
+          if (isCompleteInventory && cleanUp === "removedObjects") {
+            await removeOrphanedObjectFiles(this.plugin, this.plugin.info);
+          }
         });
-
-        if (isCompleteInventory && cleanUp === "removedObjects") {
-          await removeOrphanedObjectFiles(this.plugin, this.plugin.info);
-        }
       });
-    });
+
+      if (summary) {
+        this.plugin.setObjectsStatus(
+          summary.loaded,
+          summary.nonGlobalLoaded,
+          summary.incomplete
+            ? `Incomplete: ${summary.loaded}/${summary.scriptStates} — click to Get Objects`
+            : undefined
+        );
+        this.completeObjectSyncWaiter(summary);
+      }
+    } catch (error) {
+      const err = error instanceof Error ? error : new Error(String(error));
+      this.failObjectSyncWaiter(err);
+      throw error;
+    }
   };
 
   private onPushObject = async (message: PushingNewObject) => {

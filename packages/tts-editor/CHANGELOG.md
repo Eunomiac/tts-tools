@@ -9,7 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Save & Play always syncs objects first.** Every Save & Play (including Bundled / Full Resync) runs Get Objects and waits for reconcile before bundling. If the inventory is empty or incomplete, Save & Play aborts with a clear error instead of silently updating only Global (or nothing). Fixes the empty TTS Objects panel footgun where CSHEET and other object scripts never rebundled.
 - **Status bar Claim is now Force Claim.** Clicking the TTS Port status item while released or in error runs Force Claim (terminates other 39998 holders without a confirmation). The gentler **Claim TTS Editor Port** command remains in the Command Palette. While connected, the status bar still Releases.
+
+### Fixed
+
+- **Object sync no longer aborts the whole inventory on one bad object.** Each scriptStates entry is isolated; failures are collected and warned. Get Objects / load wait until reconcile finishes. A **TTS Objects** status chip shows the loaded count (warning style when 0).
 
 ### Added
 
