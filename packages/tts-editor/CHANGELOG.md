@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.8] - 2026-12-13
+
+### Fixed
+
+- **Preserve Global Stubs no longer freezes an expanded HUD into `objects/Global.xml`.** With the setting on, sync writes the live XmlUI only under `.tts/bundled/Global.xml` and keeps (or creates/heals) a thin `<Include src="ui/Global.xml" />` stub in `objects/`. Save & Play heals a dump the same way before rebundling, so edits under `ui/` reach TTS again.
+
 ## [3.1.7] - 2026-12-13
 
 ### Fixed
