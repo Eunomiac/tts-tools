@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.7] - 2026-12-13
+
+### Fixed
+
+- **Save & Play sends only top-level (+ Global) scripts again.** Bag expand had put ContainedObjects into the editor inventory, so Save & Play was bundling them into TTS's flat script list (which cannot update bag contents). That could stop the reload after a soft Include warning. Bagged scripts stay on the nested bag-patch path; unresolvable XML Includes clear to empty UI so the bag does not keep a retired Include.
+
 ## [3.1.6] - 2026-12-13
 
 ### Fixed

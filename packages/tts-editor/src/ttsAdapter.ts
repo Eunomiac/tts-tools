@@ -37,6 +37,7 @@ import {
   reconcileObjectsFromState,
   removeOrphanedObjectFiles,
 } from "./io/objectSync";
+import { isContainedObject } from "./model/objectData";
 import {
   EditorMessage,
   MessageFormat,
@@ -347,24 +348,39 @@ export class TTSAdapter {
         return;
       }
 
-      // Bagged objects are outside TTS getLuaScripts. Patch ContainedObjects from disk stubs
-      // before Save & Play so the reload keeps the new nested scripts.
-      const liveGuids = new Set(this.plugin.getLoadedObjects().map((object) => object.guid));
-      const nested = await this.plugin.progress("Updating bagged object scripts", async () =>
-        patchNestedContainerScripts(
-          {
-            executeCode: (script) => this.executeCode(script),
-            getObjectData: this.getObjectData,
-            setStatus: (message) => this.plugin.setStatus(message),
-            info: (message) => this.plugin.info(message),
-            warn: (message) => this.plugin.error(message),
-          },
-          liveGuids
-        )
+      // Bagged objects are outside TTS getLuaScripts / Save & Play. Treat only top-level
+      // (+ Global) as "live" so nested ContainedObjects still get the bag patch path —
+      // expand-for-editor must not steal them into the Save & Play payload.
+      const liveGuids = new Set(
+        this.plugin
+          .getLoadedObjects()
+          .filter((object) => object.isGlobal || !isContainedObject(object))
+          .map((object) => object.guid)
       );
-      if (nested.updatedInBags > 0) {
-        this.plugin.info(
-          `Save & Play: updated ${nested.updatedInBags} bagged object script(s) in ${nested.bagsPatched} container(s).`
+      let nestedUpdated = 0;
+      try {
+        const nested = await this.plugin.progress("Updating bagged object scripts", async () =>
+          patchNestedContainerScripts(
+            {
+              executeCode: (script) => this.executeCode(script),
+              getObjectData: this.getObjectData,
+              setStatus: (message) => this.plugin.setStatus(message),
+              info: (message) => this.plugin.info(message),
+              warn: (message) => this.plugin.error(message),
+            },
+            liveGuids
+          )
+        );
+        nestedUpdated = nested.updatedInBags;
+        if (nested.updatedInBags > 0) {
+          this.plugin.info(
+            `Save & Play: updated ${nested.updatedInBags} bagged object script(s) in ${nested.bagsPatched} container(s).`
+          );
+        }
+      } catch (nestedError) {
+        // Bag patch / Bundle Into Save fallback must not abort the top-level Save & Play send.
+        this.plugin.error(
+          `Bagged script update failed (${nestedError instanceof Error ? nestedError.message : nestedError}). Continuing with top-level Save & Play.`
         );
       }
 
@@ -376,7 +392,12 @@ export class TTSAdapter {
         this.expectSaveAndPlayEcho = true;
         this.forceFullResyncOnEcho = options.fullResync === true || configuration.resyncAfterSaveAndPlay();
         this.pendingSentScripts = scripts;
-        this.plugin.progress("Sending scripts to TTS", async () => this.requireSession().saveAndPlay(scripts));
+        await this.plugin.progress("Sending scripts to TTS", async () =>
+          this.requireSession().saveAndPlay(scripts)
+        );
+        if (nestedUpdated > 0) {
+          this.plugin.info(`Save & Play sent ${scripts.length} top-level script(s) after bag patch.`);
+        }
       } else {
         [...errors].forEach((message) => window.showErrorMessage(message));
       }
@@ -1010,6 +1031,10 @@ return nil
     const preserveGlobalStubs = configuration.preserveGlobalStubs();
 
     for (const object of this.plugin.getLoadedObjects()) {
+      // ContainedObjects are not in TTS Save & Play's flat script list — bag patch owns them.
+      if (isContainedObject(object)) {
+        continue;
+      }
       try {
         this.plugin.debug(`Reading object files ${object.fileName}`);
         const fromBundledLua = await readOutputFile(`${object.fileName}.lua`, "bundle");
@@ -1093,8 +1118,13 @@ return nil
             } else {
               // Retired Includes (e.g. removed ui/shared/complications_board.xml) must not abort Save & Play.
               xml = "";
-              this.plugin.error(
-                `${object.fileName}.xml: ${message}. Sending empty UI for this object.`
+              try {
+                await writeOutputFile(`${object.fileName}.xml`, "", "script");
+              } catch {
+                // Best-effort heal of the stub on disk.
+              }
+              this.plugin.info(
+                `${object.fileName}.xml: ${message}. Cleared UI for this object and continuing Save & Play.`
               );
             }
           }

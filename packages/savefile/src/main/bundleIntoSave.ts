@@ -117,7 +117,14 @@ export const bundleScriptsFromObjectsDir = (options: BundleFromObjectsOptions): 
         payload.ui = bundleXmlSource(readFileSync(files.xmlPath, "utf8"), includePaths);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        console.warn(`[bundleScriptsFromObjectsDir] skip XML for ${guid}: ${message}`);
+        // Empty UI so bag/save patch clears a retired Include instead of leaving the old XmlUI.
+        payload.ui = "";
+        try {
+          writeFileSync(files.xmlPath, "");
+        } catch {
+          // Best-effort heal of the stub on disk.
+        }
+        console.warn(`[bundleScriptsFromObjectsDir] clear XML for ${guid}: ${message}`);
       }
     }
     if (payload.script !== undefined || payload.ui !== undefined) {
