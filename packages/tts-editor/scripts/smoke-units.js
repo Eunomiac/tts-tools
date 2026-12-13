@@ -231,6 +231,7 @@ const main = async () => {
     listNestedOnlyStubGuids,
     buildFindParentBagsScript,
   } = require("../out/io/nestedContainerScriptsCore");
+  const { collectContainedScriptStates, buildListContainerGuidsScript } = require("../out/io/expandContainedScripts");
 
   const bagTree = {
     GUID: "bag1",
@@ -276,6 +277,28 @@ const main = async () => {
   const findScript = buildFindParentBagsScript(["d405a8", "5166e7"]);
   if (!findScript.includes('"d405a8"') || !findScript.includes("getObjects()")) {
     throw new Error("buildFindParentBagsScript should embed GUIDs and scan containers");
+  }
+
+  const expandSeen = new Set(["live1"]);
+  const expandInto = [];
+  collectContainedScriptStates(
+    {
+      GUID: "bag1",
+      Name: "Bag",
+      ContainedObjects: [
+        { GUID: "nest1", Nickname: "Lord Lucien - p.3", LuaScript: "print(1)", XmlUI: "" },
+        { GUID: "live1", Nickname: "already live", LuaScript: "print(2)" },
+        { GUID: "empty1", Nickname: "no script" },
+      ],
+    },
+    expandSeen,
+    expandInto
+  );
+  assertEq(expandInto.length, 1, "expand collects only new scripted nested objects");
+  assertEq(expandInto[0].guid, "nest1", "expand picks nested GUID");
+  assertEq(expandInto[0].name, "Lord Lucien - p.3", "expand uses Nickname");
+  if (!buildListContainerGuidsScript().includes("getObjects()")) {
+    throw new Error("buildListContainerGuidsScript should scan containers");
   }
 
   console.log("smoke-units: OK");

@@ -21,7 +21,7 @@ In this case the selection dialog is skipped and the object from the view is use
 | Name | Usage
 
 | Get Objects
-| Get the scripts of all objects currently on the table (including `Global`).
+| Get the scripts of all objects currently on the table (including `Global`), **and** scripted objects inside live bags/containers (`ContainedObjects`).
 Scripts are unbundled while doing so, but a bundled reference is kept as well (see xref:bundling.adoc[]).
 This command is also automatically executed whenever you load a new game in TTS.
 

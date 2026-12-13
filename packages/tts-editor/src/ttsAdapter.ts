@@ -23,6 +23,7 @@ import {
 import { getOutputFileUri, getOutputPath, OutputType, readFile, readOutputFile, writeOutputFile } from "./io/files";
 import { isJsonObject, mergeLiveWithDataFileEdits } from "./io/mergeObjectUpdate";
 import { ImportMutex } from "./io/importMutex";
+import { expandScriptStatesFromContainers } from "./io/expandContainedScripts";
 import { patchNestedContainerScripts } from "./io/nestedContainerScripts";
 import {
   clearOutputFolders,
@@ -672,8 +673,8 @@ spawnObjectJSON({
       mode = "incremental";
     }
 
-    // loadingANewGame lists every scripted object, so anything else on disk or in the tree is gone —
-    // except for our own fast echo, which only refreshes what was just sent.
+    // loadingANewGame lists live scripted objects only — bag contents are missing.
+    // Complete inventories expand ContainedObjects via getJSON so prune cannot wipe those stubs.
     const isCompleteInventory = mode !== "echo";
     const cleanUp = configuration.cleanUpOnLoad();
 
@@ -687,9 +688,25 @@ spawnObjectJSON({
             this.plugin.resetLoadedObjects();
           }
 
+          let scriptStates = message.scriptStates;
+          if (isCompleteInventory) {
+            const expanded = await expandScriptStatesFromContainers(scriptStates, {
+              executeCode: (script) => this.executeCode(script),
+              getObjectData: this.getObjectData,
+              setStatus: (text) => this.plugin.setStatus(text),
+              debug: (text) => this.plugin.debug(text),
+            });
+            scriptStates = expanded.scriptStates;
+            if (expanded.added > 0) {
+              this.plugin.info(
+                `Get Objects: added ${expanded.added} bagged/nested script(s) from ${expanded.containersScanned} container(s).`
+              );
+            }
+          }
+
           summary = await reconcileObjectsFromState(this.objectSyncDeps(), {
             mode,
-            scriptStates: message.scriptStates,
+            scriptStates,
             sentScripts,
             openFiles: false,
             pruneMissing: isCompleteInventory,

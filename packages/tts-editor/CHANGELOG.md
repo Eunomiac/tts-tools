@@ -7,26 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.2] - 2026-12-13
+
 ### Changed
 
-- **Save & Play also updates bagged object scripts.** TTS Get Lua Scripts only lists live table objects, so scripts inside bags (`ContainedObjects`) never appeared in Save & Play. After the inventory sync, Save & Play now finds disk stubs whose GUIDs are missing from that list, patches matching live containers (getJSON → apply stubs → respawn), and falls back to configured **Bundle Into Save** targets when a stub cannot be found in a live bag. File → Load is only needed for that leftover fallback path.
+- **Get Objects includes scripts inside bags.** TTS Get Lua Scripts only lists live table objects. A complete sync (Get Objects / load / Save & Play prerequisite) now getJSONs live containers and adds nested `ContainedObjects` / States to the inventory before reconcile, so bagged CSHEET pages are not pruned off disk and can Save & Play like table objects.
+- **Save & Play also updates bagged object scripts.** After the inventory sync, Save & Play still patches matching live containers from disk stubs when needed, and falls back to configured **Bundle Into Save** targets for leftovers. File → Load is only needed for that leftover fallback path.
 - **Save & Play always syncs objects first.** Every Save & Play (including Bundled / Full Resync) runs Get Objects and waits for reconcile before bundling. If the inventory is empty or incomplete, Save & Play aborts with a clear error instead of silently updating only Global (or nothing). Fixes the empty TTS Objects panel footgun where CSHEET and other object scripts never rebundled.
-- **Status bar Claim is now Force Claim.** Clicking the TTS Port status item while released or in error runs Force Claim (terminates other 39998 holders without a confirmation). The gentler **Claim TTS Editor Port** command remains in the Command Palette. While connected, the status bar still Releases.
 
 ### Fixed
 
 - **Object sync no longer aborts the whole inventory on one bad object.** Each scriptStates entry is isolated; failures are collected and warned. Get Objects / load wait until reconcile finishes. A **TTS Objects** status chip shows the loaded count (warning style when 0).
-
-### Added
-
-- **Hybrid standalone gateway.** The extension prefers an already-running gateway helper; otherwise it starts one detached so it can survive closing the IDE. Status bar shows *gateway (owned)* vs *gateway (external)*. Release stops only an owned helper. Setting `ttsEditor.connection.gatewayStopOnExit` (default off) stops an owned helper on deactivate. Run `tts-gateway` / the bundled helper CLI outside the IDE for the same multi-client port.
-- **Force Claim TTS Editor Port** and `tts-gateway --force`: graceful control shutdown, then terminate remaining 39998 listeners (never Tabletop Simulator).
-- **Bundle Into Save** command and `tts-bundle-into-save` CLI: bundle `.tts/objects` stubs into one or more save JSON files without TTS. Supports nested objects and `preserveGlobal` for session-start saves. Setting: `ttsEditor.bundleIntoSave.targets`.
-
-### Fixed
-
-- **Update Object** ignored edits in an object's `data.json` and then wrote the live object back over that file, so the original JSON reappeared. Open files are saved first. Edits since the file was last taken from the table are applied on top of the live object (position and other untouched fields still come from the table), and only then is the object respawned.
-- **Headerless Global bundles no longer become the editor script.** luabundle can only reverse a bundle that starts with its metadata comment. Bundles emitted with that comment turned off were treated as source, so sync and Save & Play could leave the full bundled script in `objects/Global.lua`. Reversal now recognizes the bundle runtime when the comment is missing. With **Preserve Global Stubs** on, the editor file is replaced only when the reversed root is still a `require(...)` stub. A generated root, such as a session-start restore block, is not written over the stub. "This is a bundle" is decided from the start of the file, so bundle text embedded inside strings is not mistaken for the bundle itself.
 
 ## [3.1.1] - 2026-11-07
 
