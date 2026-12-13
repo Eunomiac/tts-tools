@@ -13,11 +13,14 @@ const { isExecutedSnippet, parseErrorLocation, reanchorLine } = require("../out/
 const { bundleString } = require("luabundle");
 const {
   bundleLua,
+  DEFAULT_GLOBAL_XML_STUB,
   findNearestBundle,
   getRootName,
   isLuabundleSource,
   looksLikeLuabundlePayload,
+  looksLikeXmlIncludeStub,
   resolveGlobalObjectLua,
+  resolveGlobalObjectXml,
   resolveModule,
   unbundleRootModule,
 } = require("../out/io/bundle");
@@ -204,6 +207,27 @@ const main = async () => {
     if (healed.action === "write" && !healed.content.includes("require(")) {
       throw new Error(`heal wrote unexpected content: ${JSON.stringify(healed.content)}`);
     }
+
+    const expandedHud = `${"<!-- huge expanded Global XmlUI -->\n".repeat(200)}<Panel id="HUD"/>\n`;
+    assertEq(looksLikeXmlIncludeStub(DEFAULT_GLOBAL_XML_STUB), true, "default Global.xml stub is recognized");
+    assertEq(looksLikeXmlIncludeStub(expandedHud), false, "expanded Global.xml dump is not a stub");
+    assertEq(
+      resolveGlobalObjectXml(DEFAULT_GLOBAL_XML_STUB, expandedHud, true).action,
+      "keep",
+      "preserve an existing Global.xml Include stub"
+    );
+    const healMissing = resolveGlobalObjectXml(undefined, expandedHud, true);
+    assertEq(healMissing.action, "write", "create Global.xml stub when missing");
+    assertEq(healMissing.kind, "stub", "missing file writes stub kind");
+    assertEq(healMissing.content, DEFAULT_GLOBAL_XML_STUB, "missing file gets default Include stub");
+    const healDump = resolveGlobalObjectXml(expandedHud, expandedHud, true);
+    assertEq(healDump.action, "write", "heal expanded Global.xml dump back to stub");
+    assertEq(healDump.kind, "stub", "dump heal writes stub kind");
+    assertEq(healDump.content, DEFAULT_GLOBAL_XML_STUB, "dump heal restores default Include stub");
+    const noPreserve = resolveGlobalObjectXml(DEFAULT_GLOBAL_XML_STUB, expandedHud, false);
+    assertEq(noPreserve.action, "write", "without preserve, write expanded XmlUI");
+    assertEq(noPreserve.kind, "expanded", "without preserve, kind is expanded");
+    assertEq(noPreserve.content.includes("<Panel id=\"HUD\"/>"), true, "without preserve, content is the dump");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -1,7 +1,13 @@
 import { TTSObject as SaveFileObject, unbundleObject } from "@tts-tools/savefile";
 import { FileType, Uri, window, workspace } from "vscode";
 
-import { resolveGlobalObjectLua, unbundleRootModule, unbundleXml } from "./bundle";
+import {
+  looksLikeXmlIncludeStub,
+  resolveGlobalObjectLua,
+  resolveGlobalObjectXml,
+  unbundleRootModule,
+  unbundleXml,
+} from "./bundle";
 import { getOutputFileUri, getOutputPath, hasOutputFile, readOutputFile, writeOutputFile } from "./files";
 import { Plugin } from "../plugin";
 import { IncomingJsonObject, OutgoingJsonObject } from "../tts/externalEditorApi";
@@ -17,6 +23,7 @@ export {
   formatObjectSyncFailure,
   isObjectSyncReadyForSaveAndPlay,
 } from "./objectSyncResult";
+export { looksLikeXmlIncludeStub, resolveGlobalObjectXml, DEFAULT_GLOBAL_XML_STUB } from "./bundle";
 
 export interface ObjectSyncDeps {
   plugin: Plugin;
@@ -132,11 +139,6 @@ const writeScriptUiFromStates = async (
   return result;
 };
 
-/** True when objects/Global.xml is a thin Include stub (workspace keeps Sources separate from expanded bundles). */
-export const looksLikeXmlIncludeStub = (content: string): boolean => {
-  return /<Include\s+src=/i.test(content) && content.length < 4096;
-};
-
 export { looksLikeLuaRequireStub } from "./bundle";
 
 const ensureLoadedFromFailure = (
@@ -207,13 +209,6 @@ export const reconcileObjectsFromState = async (
 
   const writeGlobalFiles = async (script: string | undefined, ui: string | undefined) => {
     const fileName = "Global";
-    const isPreservedXmlStub = async () => {
-      if (!preserveGlobalStubs) {
-        return false;
-      }
-      const existing = await readOutputFile(`${fileName}.xml`, "script");
-      return existing !== undefined && looksLikeXmlIncludeStub(existing);
-    };
     if (script !== undefined) {
       await writeIfChanged(`${fileName}.lua`, script, "bundle");
       if (mode !== "echo") {
@@ -228,9 +223,25 @@ export const reconcileObjectsFromState = async (
       }
     }
     if (ui !== undefined) {
+      // Expanded XmlUI always lands in .tts/bundled/. objects/Global.xml stays an Include stub
+      // when Preserve Global Stubs is on (create or heal — never write the live dump there).
       await writeIfChanged(`${fileName}.xml`, ui, "bundle");
-      if (mode !== "echo" && !(await isPreservedXmlStub())) {
-        await writeIfChanged(`${fileName}.xml`, unbundleXml(ui).root, "script");
+      if (mode !== "echo") {
+        const existing = await readOutputFile(`${fileName}.xml`, "script");
+        const decision = resolveGlobalObjectXml(existing, unbundleXml(ui).root, preserveGlobalStubs);
+        if (decision.action === "write") {
+          await writeIfChanged(`${fileName}.xml`, decision.content, "script");
+          if (preserveGlobalStubs && decision.kind === "stub") {
+            const healedDump = existing !== undefined && !looksLikeXmlIncludeStub(existing);
+            const message = healedDump
+              ? "Restored objects/Global.xml to an Include stub (Preserve Global Stubs). The expanded HUD stays in .tts/bundled/Global.xml so ui/ panel edits keep reaching Save & Play."
+              : "Wrote objects/Global.xml Include stub (Preserve Global Stubs). Expanded XmlUI is only written under .tts/bundled/.";
+            log(`objectSync: ${message}`);
+            if (healedDump) {
+              void window.showWarningMessage(message);
+            }
+          }
+        }
       }
     }
     plugin.setLoadedObject({

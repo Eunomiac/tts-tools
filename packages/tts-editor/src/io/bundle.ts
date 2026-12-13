@@ -49,6 +49,47 @@ export const looksLikeLuaRequireStub = (content: string): boolean => {
   return lines.length > 0 && lines.every((line) => /^require\s*\(/.test(line));
 };
 
+/** True when objects/Global.xml is a thin Include stub (workspace keeps Sources separate from expanded bundles). */
+export const looksLikeXmlIncludeStub = (content: string): boolean => {
+  return /<Include\s+src=/i.test(content) && content.length < 4096;
+};
+
+/**
+ * Default objects/Global.xml when Preserve Global Stubs is on.
+ * Save & Play rebundles from this Include into the live XmlUI / `.tts/bundled/Global.xml`.
+ */
+export const DEFAULT_GLOBAL_XML_STUB = `<!--
+    VOLATILE — kept as an Include stub when Preserve Global Stubs is on.
+    Canonical Global UI: ui/Global.xml (resolved on Save & Play).
+-->
+<Include src="ui/Global.xml" />
+`;
+
+export type GlobalObjectXmlUpdate =
+  | { action: "keep" }
+  | { action: "write"; content: string; kind: "stub" | "expanded" };
+
+/**
+ * Decide what sync may write to `objects/Global.xml`.
+ * Expanded XmlUI always belongs in `.tts/bundled/Global.xml`.
+ * With stub preservation on, `objects/Global.xml` must stay (or be healed to) an Include stub —
+ * never the live expanded tree from TTS.
+ */
+export const resolveGlobalObjectXml = (
+  existing: string | undefined,
+  incomingExpanded: string,
+  preserveStubs: boolean
+): GlobalObjectXmlUpdate => {
+  if (!preserveStubs) {
+    const content = incomingExpanded.endsWith("\n") ? incomingExpanded : `${incomingExpanded}\n`;
+    return { action: "write", content, kind: "expanded" };
+  }
+  if (existing !== undefined && looksLikeXmlIncludeStub(existing)) {
+    return { action: "keep" };
+  }
+  return { action: "write", content: DEFAULT_GLOBAL_XML_STUB, kind: "stub" };
+};
+
 /**
  * luabundle only unbundles scripts that start with its metadata comment.
  * Bundles emitted with `metadata: false` still have the runtime; supply the default header.

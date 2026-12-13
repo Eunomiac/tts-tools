@@ -11,10 +11,12 @@ import { selectObject } from "./interaction/selectObject";
 import {
   bundleLua,
   bundleXml,
+  DEFAULT_GLOBAL_XML_STUB,
   findNearestBundle,
   getRootName,
   isBundled,
   isLuabundleSource,
+  looksLikeXmlIncludeStub,
   resolveModule,
   unbundleLua,
   unbundleRootModule,
@@ -31,7 +33,6 @@ import {
   formatObjectSyncFailure,
   isObjectSyncReadyForSaveAndPlay,
   looksLikeLuaRequireStub,
-  looksLikeXmlIncludeStub,
   ObjectReadMode,
   ObjectSyncSummary,
   reconcileObjectsFromState,
@@ -1040,7 +1041,7 @@ return nil
         const fromBundledLua = await readOutputFile(`${object.fileName}.lua`, "bundle");
         const fromBundledXml = await readOutputFile(`${object.fileName}.xml`, "bundle");
         let fromObjectsLua = await readOutputFile(`${object.fileName}.lua`, "script");
-        const fromObjectsXml = await readOutputFile(`${object.fileName}.xml`, "script");
+        let fromObjectsXml = await readOutputFile(`${object.fileName}.xml`, "script");
 
         let lua = "";
         let xml = "";
@@ -1070,6 +1071,17 @@ return nil
                 "Restore it to require(\"core.global_script\") (or your Global stub) and try again."
             );
             continue;
+          }
+        }
+
+        // Expanded objects/Global.xml freezes ui/ panel edits. With stub preservation, heal to Include.
+        if (object.isGlobal && preserveGlobalStubs) {
+          if (fromObjectsXml === undefined || !looksLikeXmlIncludeStub(fromObjectsXml)) {
+            fromObjectsXml = DEFAULT_GLOBAL_XML_STUB;
+            await writeOutputFile(`${object.fileName}.xml`, fromObjectsXml, "script");
+            this.plugin.info(
+              "Healed objects/Global.xml to an Include stub before Save & Play so ui/Global.xml is rebundled."
+            );
           }
         }
 
