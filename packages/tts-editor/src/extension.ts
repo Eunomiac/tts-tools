@@ -23,6 +23,7 @@ import { connectionSettings } from "./configuration";
 import { FileHandler } from "./io/files";
 import { registerMcpServer } from "./mcp/register";
 import { Plugin } from "./plugin";
+import { registerContainedObjectDecorations } from "./view/containedObjectDecoration";
 import { TTSObjectItem, TTSObjectTreeProvider } from "./view/ttsObjectTreeProvider";
 
 export const extensionName = "ttsEditor";
@@ -49,6 +50,7 @@ export function activate(context: ExtensionContext) {
       treeDataProvider: viewProvider,
     });
     context.subscriptions.push(view);
+    context.subscriptions.push(registerContainedObjectDecorations());
 
     const adapter = new TTSAdapter(plugin);
     activeAdapter = adapter;

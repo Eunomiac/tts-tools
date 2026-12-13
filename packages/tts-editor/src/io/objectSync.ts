@@ -40,6 +40,8 @@ export interface ObjectSyncRequest {
   preserveGlobalStubs?: boolean;
   /** When false, nothing under `.tts` is deleted (renamed or vanished objects keep their old files). */
   deleteStaleFiles?: boolean;
+  /** Nested GUID → live container GUID (from bag expand). Marks tree items as contained. */
+  containedByGuid?: Map<string, string>;
 }
 
 const sanitizeBaseName = (name: string | undefined): string => {
@@ -143,7 +145,8 @@ const ensureLoadedFromFailure = (
   objectName: string,
   fileName: string,
   script: string | undefined,
-  ui: string | undefined
+  ui: string | undefined,
+  containedInGuid?: string
 ) => {
   if (plugin.getLoadedObject(guid)) {
     return;
@@ -153,6 +156,7 @@ const ensureLoadedFromFailure = (
     name: objectName,
     guid,
     fileName,
+    containedInGuid,
     data: {
       Name: objectName,
       LuaScript: script ?? "",
@@ -178,9 +182,11 @@ export const reconcileObjectsFromState = async (
     pruneMissing = false,
     preserveGlobalStubs = false,
     deleteStaleFiles = true,
+    containedByGuid,
   } = request;
   const log = debug ?? (() => undefined);
   const failures: string[] = [];
+  const containedIn = (guid: string): string | undefined => containedByGuid?.get(guid);
 
   plugin.setStatus(`Syncing ${scriptStates.length} scripts (${mode})`);
   log(`objectSync mode=${mode} count=${scriptStates.length}`);
@@ -254,6 +260,7 @@ export const reconcileObjectsFromState = async (
           name: existing?.name ?? incoming?.name ?? sent.guid,
           guid: sent.guid,
           fileName,
+          containedInGuid: containedIn(sent.guid) ?? (!existing?.isGlobal ? existing?.containedInGuid : undefined),
           data: {
             ...(existing?.data ?? {}),
             Name: (existing?.data as ObjectData | undefined)?.Name ?? incoming?.name ?? sent.guid,
@@ -268,7 +275,15 @@ export const reconcileObjectsFromState = async (
         if (sent.guid !== "-1") {
           const incoming = scriptStates.find((s) => s.guid === sent.guid);
           const { fileName, objectName } = resolveFileName(sent.guid, incoming?.name, plugin);
-          ensureLoadedFromFailure(plugin, sent.guid, objectName, fileName, sent.script, sent.ui);
+          ensureLoadedFromFailure(
+            plugin,
+            sent.guid,
+            objectName,
+            fileName,
+            sent.script,
+            sent.ui,
+            containedIn(sent.guid)
+          );
         }
       }
     }
@@ -305,7 +320,7 @@ export const reconcileObjectsFromState = async (
         const bundledData = await getObjectData(guid);
         if (!bundledData) {
           log(`objectSync full: object ${guid} missing in TTS`);
-          ensureLoadedFromFailure(plugin, guid, objectName, fileName, script, ui);
+          ensureLoadedFromFailure(plugin, guid, objectName, fileName, script, ui, containedIn(guid));
           failures.push(`${guid}: missing in TTS during full sync`);
           continue;
         }
@@ -340,6 +355,7 @@ export const reconcileObjectsFromState = async (
           name: jsonName,
           guid,
           fileName: fullFileName,
+          containedInGuid: containedIn(guid),
           data: unbundledData as unknown as ObjectData,
         });
         continue;
@@ -376,6 +392,7 @@ export const reconcileObjectsFromState = async (
                 name: diskName,
                 guid,
                 fileName,
+                containedInGuid: containedIn(guid),
                 data,
               });
               continue;
@@ -397,6 +414,7 @@ export const reconcileObjectsFromState = async (
             name: jsonName,
             guid,
             fileName,
+            containedInGuid: containedIn(guid),
             data: unbundledData as unknown as ObjectData,
           });
           continue;
@@ -410,6 +428,7 @@ export const reconcileObjectsFromState = async (
         name: objectName,
         guid,
         fileName,
+        containedInGuid: containedIn(guid),
         data: {
           ...existingData,
           Name: existingData.Name ?? objectName,
@@ -421,7 +440,7 @@ export const reconcileObjectsFromState = async (
       const message = error instanceof Error ? error.message : String(error);
       failures.push(`${guid}: ${message}`);
       log(`objectSync failed for ${guid}: ${message}`);
-      ensureLoadedFromFailure(plugin, guid, objectName, fileName, incoming.script, incoming.ui);
+      ensureLoadedFromFailure(plugin, guid, objectName, fileName, incoming.script, incoming.ui, containedIn(guid));
     }
   }
 

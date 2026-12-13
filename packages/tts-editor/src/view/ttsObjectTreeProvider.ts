@@ -1,7 +1,9 @@
 import {
   Event,
   EventEmitter,
+  MarkdownString,
   ProviderResult,
+  ThemeColor,
   ThemeIcon,
   TreeDataProvider,
   TreeItem,
@@ -10,10 +12,11 @@ import {
 } from "vscode";
 
 import { getOutputFileUri } from "../io/files";
-import { LoadedObject } from "../model/objectData";
+import { isContainedObject, LoadedObject } from "../model/objectData";
 import { Plugin } from "../plugin";
 import { getObjectType } from "../tts/objectType";
 import { objectTypeIcon } from "../tts/objectIcon";
+import { containedObjectUri } from "./containedObjectDecoration";
 
 export class TTSObjectTreeProvider implements TreeDataProvider<TTSItem> {
   private plugin: Plugin;
@@ -60,6 +63,13 @@ export class TTSObjectTreeProvider implements TreeDataProvider<TTSItem> {
         return 1;
       }
 
+      // Contained objects after on-table objects, then by name.
+      const aContained = isContainedObject(a.object) ? 1 : 0;
+      const bContained = isContainedObject(b.object) ? 1 : 0;
+      if (aContained !== bContained) {
+        return aContained - bContained;
+      }
+
       const nameCompare = a.object.name.localeCompare(b.object.name);
       if (nameCompare === 0) {
         return a.object.guid.localeCompare(b.object.guid);
@@ -93,12 +103,24 @@ export class TTSObjectItem extends TreeItem {
   public readonly object: LoadedObject;
 
   constructor(object: LoadedObject) {
+    const contained = isContainedObject(object);
+    // TreeItem has no fontStyle API; use italic-looking description + orange decoration/icon.
     super(object.name, TreeItemCollapsibleState.Collapsed);
 
     this.object = object;
     this.iconPath = this.getIcon();
     if (object.isGlobal) {
       this.contextValue = "global";
+    } else if (contained) {
+      this.contextValue = "object.contained";
+      this.description = `⊂ ${object.containedInGuid}`;
+      this.resourceUri = containedObjectUri(object.guid, object.containedInGuid!);
+      const tip = new MarkdownString();
+      tip.appendMarkdown(
+        `*Contained* in \`${object.containedInGuid}\`  \nGUID \`${object.guid}\`  \n\n` +
+          `Get Object, Locate Object, and Update Object need this object on the table.`
+      );
+      this.tooltip = tip;
     } else {
       this.contextValue = "object";
       this.description = object.guid;
@@ -113,10 +135,13 @@ export class TTSObjectItem extends TreeItem {
     if (this.object.isGlobal) {
       return new ThemeIcon("globe");
     }
+    if (isContainedObject(this.object)) {
+      return new ThemeIcon("archive", new ThemeColor("charts.orange"));
+    }
 
     return objectTypeIcon(getObjectType(this.object.data));
   };
-}
+};
 
 export class TTSFileItem extends TreeItem {
   public readonly object: LoadedObject;
@@ -149,4 +174,4 @@ export class TTSScriptItem extends TTSFileItem {
   openBundledScript = () => {
     window.showTextDocument(getOutputFileUri(this.fileName(), "bundle"));
   };
-}
+};

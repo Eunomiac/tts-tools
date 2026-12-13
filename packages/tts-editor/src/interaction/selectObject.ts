@@ -1,6 +1,6 @@
 import { QuickPickItem, window } from "vscode";
 import { Plugin } from "../plugin";
-import { LoadedObject } from "../model/objectData";
+import { isContainedObject, LoadedObject } from "../model/objectData";
 
 interface ObjectPickItem extends QuickPickItem {
   object: LoadedObject;
@@ -8,6 +8,8 @@ interface ObjectPickItem extends QuickPickItem {
 
 interface Options {
   includeGlobal?: boolean;
+  /** When false, include bagged/contained imports. Default true for Get/Locate/Update. */
+  excludeContained?: boolean;
   placeholder?: string;
   title?: string;
 }
@@ -24,13 +26,20 @@ export const performForSelectedObject = async (
 };
 
 export const selectObject = async (plugin: Plugin, options: Options = {}) => {
+  const excludeContained = options.excludeContained !== false;
   const objects: ObjectPickItem[] = Object.values(plugin.getLoadedObjects())
     .filter((o) => {
-      return options.includeGlobal ? true : !o.isGlobal;
+      if (!options.includeGlobal && o.isGlobal) {
+        return false;
+      }
+      if (excludeContained && isContainedObject(o)) {
+        return false;
+      }
+      return true;
     })
     .map((o) => ({
       label: o.name,
-      description: o.guid,
+      description: isContainedObject(o) ? `contained · ${o.containedInGuid}` : o.guid,
       object: o,
     }));
 

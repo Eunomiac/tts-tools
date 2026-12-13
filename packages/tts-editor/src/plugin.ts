@@ -78,6 +78,7 @@ export class Plugin {
           fileName: loaded.fileName,
           data: loaded.data,
           hasUi: !!loaded.data.XmlUI,
+          containedInGuid: loaded.containedInGuid,
         };
 
     this.loadedObjects.set(guid, loadedObject);

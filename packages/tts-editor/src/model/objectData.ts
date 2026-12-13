@@ -13,11 +13,22 @@ export type LoadedObject = RegularLoadedObject | GlobalLoadedObject;
 export interface RegularLoadedObject extends ObjectInfo {
   isGlobal: false;
   data: ObjectData;
+  /**
+   * When set, this object was imported from a bag/container's ContainedObjects (or States),
+   * not as a live table object. Get/Locate/Update Object cannot target it until it is taken out.
+   */
+  containedInGuid?: string;
 }
 interface GlobalLoadedObject extends ObjectInfo {
   isGlobal: true;
   data: GlobalObjectData;
 }
+
+/** True when the object exists only inside a container in the current sync. */
+export const isContainedObject = (
+  object: LoadedObject
+): object is RegularLoadedObject & { containedInGuid: string } =>
+  !object.isGlobal && typeof object.containedInGuid === "string" && object.containedInGuid.length > 0;
 
 export type SetLoadedObject = SetRegularLoadedObject | SetGlobalLoadedObject;
 

@@ -24,6 +24,7 @@ import { getOutputFileUri, getOutputPath, OutputType, readFile, readOutputFile, 
 import { isJsonObject, mergeLiveWithDataFileEdits } from "./io/mergeObjectUpdate";
 import { ImportMutex } from "./io/importMutex";
 import { expandScriptStatesFromContainers } from "./io/expandContainedScripts";
+import { requireLiveTableObject } from "./io/liveTableObject";
 import { patchNestedContainerScripts } from "./io/nestedContainerScripts";
 import {
   clearOutputFolders,
@@ -422,6 +423,14 @@ export class TTSAdapter {
   };
 
   public executeMacro = async (name: string, object?: LoadedObject) => {
+    if (
+      object &&
+      (name === "locateObject" || name === "getObjectState" || name === "getRuntimeUi") &&
+      !requireLiveTableObject(object, name === "locateObject" ? "Locate Object" : name)
+    ) {
+      return;
+    }
+
     const command = await this.plugin.fileHandler.readExtensionFile(`macro/${name}.lua`);
     const parameters: Record<string, string> = {};
 
@@ -450,6 +459,9 @@ export class TTSAdapter {
       window.showWarningMessage("Get Object is for table objects. Use Get Objects to refresh Global.");
       return;
     }
+    if (!requireLiveTableObject(object, "Get Object")) {
+      return;
+    }
     try {
       await this.plugin.progress(`Reading ${object.name}`, async () => {
         await this.readObject(object.guid, false);
@@ -467,6 +479,10 @@ export class TTSAdapter {
    * `ttsEditor.updateObject.source` is `dataFile` (the file replaces the live object).
    */
   public async updateObject(object: LoadedObject) {
+    if (!requireLiveTableObject(object, "Update Object")) {
+      return;
+    }
+
     const readObjectFile = async (extension: string) => {
       try {
         return await this.plugin.fileHandler.readOutputFile(object, extension, "script");
@@ -689,6 +705,7 @@ spawnObjectJSON({
           }
 
           let scriptStates = message.scriptStates;
+          let containedByGuid: Map<string, string> | undefined;
           if (isCompleteInventory) {
             const expanded = await expandScriptStatesFromContainers(scriptStates, {
               executeCode: (script) => this.executeCode(script),
@@ -697,6 +714,7 @@ spawnObjectJSON({
               debug: (text) => this.plugin.debug(text),
             });
             scriptStates = expanded.scriptStates;
+            containedByGuid = expanded.containedByGuid;
             if (expanded.added > 0) {
               this.plugin.info(
                 `Get Objects: added ${expanded.added} bagged/nested script(s) from ${expanded.containersScanned} container(s).`
@@ -712,6 +730,7 @@ spawnObjectJSON({
             pruneMissing: isCompleteInventory,
             preserveGlobalStubs: configuration.preserveGlobalStubs(),
             deleteStaleFiles: cleanUp !== "nothing",
+            containedByGuid,
           });
 
           if (isCompleteInventory && cleanUp === "removedObjects") {

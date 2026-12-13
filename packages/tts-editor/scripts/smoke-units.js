@@ -281,6 +281,7 @@ const main = async () => {
 
   const expandSeen = new Set(["live1"]);
   const expandInto = [];
+  const containedByGuid = new Map();
   collectContainedScriptStates(
     {
       GUID: "bag1",
@@ -292,11 +293,14 @@ const main = async () => {
       ],
     },
     expandSeen,
-    expandInto
+    expandInto,
+    containedByGuid,
+    "bag1"
   );
   assertEq(expandInto.length, 1, "expand collects only new scripted nested objects");
   assertEq(expandInto[0].guid, "nest1", "expand picks nested GUID");
   assertEq(expandInto[0].name, "Lord Lucien - p.3", "expand uses Nickname");
+  assertEq(containedByGuid.get("nest1"), "bag1", "nested GUID maps to container");
   if (!buildListContainerGuidsScript().includes("getObjects()")) {
     throw new Error("buildListContainerGuidsScript should scan containers");
   }

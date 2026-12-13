@@ -30,12 +30,14 @@ const displayName = (object: TTSObject): string => {
 
 /**
  * Collect ContainedObjects / ChildObjects / States that carry Lua or XML into flat scriptStates.
- * Mutates nothing on `root`; skips GUIDs already in `seen`.
+ * `containerGuid` is the live bag/deck being scanned (for tree styling / command gating).
  */
 export const collectContainedScriptStates = (
   root: TTSObject,
   seen: Set<string>,
-  into: IncomingJsonObject[]
+  into: IncomingJsonObject[],
+  containedByGuid: Map<string, string>,
+  containerGuid: string
 ): void => {
   const visit = (object: TTSObject | undefined) => {
     if (!object || typeof object.GUID !== "string" || object.GUID.length === 0) {
@@ -46,6 +48,7 @@ export const collectContainedScriptStates = (
       const ui = typeof object.XmlUI === "string" ? object.XmlUI : "";
       if (script.length > 0 || ui.length > 0) {
         seen.add(object.GUID);
+        containedByGuid.set(object.GUID, containerGuid);
         into.push({
           guid: object.GUID,
           name: displayName(object),
@@ -95,6 +98,14 @@ export type ExpandContainedDeps = {
   debug?: (message: string) => void;
 };
 
+export type ExpandContainedResult = {
+  scriptStates: IncomingJsonObject[];
+  added: number;
+  containersScanned: number;
+  /** Nested GUID → live container GUID that holds it. */
+  containedByGuid: Map<string, string>;
+};
+
 /**
  * TTS getLuaScripts omits bag contents. Expand a complete inventory by getJSON on live
  * containers and appending nested scripted objects.
@@ -102,9 +113,10 @@ export type ExpandContainedDeps = {
 export const expandScriptStatesFromContainers = async (
   scriptStates: IncomingJsonObject[],
   deps: ExpandContainedDeps
-): Promise<{ scriptStates: IncomingJsonObject[]; added: number; containersScanned: number }> => {
+): Promise<ExpandContainedResult> => {
   const seen = new Set(scriptStates.map((entry) => entry.guid));
   const added: IncomingJsonObject[] = [];
+  const containedByGuid = new Map<string, string>();
 
   let containerGuids: string[] = [];
   try {
@@ -117,11 +129,11 @@ export const expandScriptStatesFromContainers = async (
     }
   } catch (error) {
     deps.debug?.(`expandContained: container scan failed: ${error}`);
-    return { scriptStates, added: 0, containersScanned: 0 };
+    return { scriptStates, added: 0, containersScanned: 0, containedByGuid };
   }
 
   if (containerGuids.length === 0) {
-    return { scriptStates, added: 0, containersScanned: 0 };
+    return { scriptStates, added: 0, containersScanned: 0, containedByGuid };
   }
 
   deps.setStatus?.(`Reading ${containerGuids.length} container(s) for bagged scripts…`);
@@ -133,7 +145,7 @@ export const expandScriptStatesFromContainers = async (
       continue;
     }
     const before = added.length;
-    collectContainedScriptStates(data, seen, added);
+    collectContainedScriptStates(data, seen, added, containedByGuid, bagGuid);
     if (added.length > before) {
       deps.debug?.(
         `expandContained: ${bagGuid} contributed ${added.length - before} nested scripted object(s)`
@@ -142,12 +154,13 @@ export const expandScriptStatesFromContainers = async (
   }
 
   if (added.length === 0) {
-    return { scriptStates, added: 0, containersScanned: containerGuids.length };
+    return { scriptStates, added: 0, containersScanned: containerGuids.length, containedByGuid };
   }
 
   return {
     scriptStates: [...scriptStates, ...added],
     added: added.length,
     containersScanned: containerGuids.length,
+    containedByGuid,
   };
 };

@@ -22,6 +22,7 @@ In this case the selection dialog is skipped and the object from the view is use
 
 | Get Objects
 | Get the scripts of all objects currently on the table (including `Global`), **and** scripted objects inside live bags/containers (`ContainedObjects`).
+Bagged rows show with an orange archive icon and a `⊂` container GUID description.
 Scripts are unbundled while doing so, but a bundled reference is kept as well (see xref:bundling.adoc[]).
 This command is also automatically executed whenever you load a new game in TTS.
 
@@ -29,6 +30,7 @@ This command is also automatically executed whenever you load a new game in TTS.
 | Refresh **one** selected object from the **live** table in TTS (`getObjectFromGUID` + `getJSON`).
 Rewrites that object's `.tts` data/script/UI files without touching the rest of the TTS Objects list.
 Does **not** read from a save file on disk — only the running game.
+Not available for objects that only exist inside a bag (take them out first).
 
 | Save and Play
 | Syncs live objects, then updates scripts for objects on the table **and** matching stubs that only exist inside bags (see xref:bundling.adoc[]).

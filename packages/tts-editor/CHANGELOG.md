@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.3] - 2026-12-13
+
+### Changed
+
+- **Contained objects are styled in the TTS Objects list.** Bagged imports use an orange archive icon, an orange file decoration, and a `⊂ containerGuid` description (VS Code tree items have no italic font API). They sort below on-table objects.
+- **Get / Locate / Update Object are hidden for contained rows.** Those commands need a live table GUID; the context menu omits them for `object.contained`, and palette/macro paths warn if invoked anyway. Open Script / UI / Create UI still work.
+
 ## [3.1.2] - 2026-12-13
 
 ### Changed
